@@ -21,6 +21,7 @@
 #include "GalleryDelegate.h"
 #include "GalleryView.h"
 #include "ViewerWindow.h"
+#include "ArchivePrefetcher.h"
 
 namespace OmniView {
 
@@ -78,11 +79,13 @@ private:
     // Returns true if the selected folder vanished and the filter was reset.
     bool refreshFolderList();
     void setSelectModeButtonStyle(int count);
+    void updateBatchDragLabel();
 
     QString m_currentRootDir;
     Database m_db;
     QString m_dbError;
     ThumbnailManager m_thumbMgr;
+    ArchivePrefetcher m_prefetcher;
     QPointer<Scanner> m_scanner;
     bool m_scanInProgress = false;
     bool m_rescanPending = false;

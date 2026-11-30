@@ -2,6 +2,7 @@
 #include "ColorUtils.h"
 #include "FileActions.h"
 #include "ZipUtils.h"
+#include "ArchivePrefetcher.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -322,6 +323,9 @@ void ViewerWindow::loadCurrentImage() {
     }
     const ImageRecord& item = m_items.at(m_currentIndex);
     m_dragBtn->setFilePath(item.path);
+    if (auto* prefetcher = ArchivePrefetcher::instance()) {
+        prefetcher->setWanted(ArchivePrefetcher::Source::Viewer, {item.path});
+    }
 
     if (const DecodedImage* cached = m_decodeCache.find(item.path)) {
         applyDecoded(*cached);
@@ -637,6 +641,9 @@ void ViewerWindow::hideEvent(QHideEvent* event) {
         m_decoder->cancelPending();
         m_decodeCache.clear();
         ++m_listGeneration;
+        if (auto* prefetcher = ArchivePrefetcher::instance()) {
+            prefetcher->setWanted(ArchivePrefetcher::Source::Viewer, {});
+        }
         m_loading = false;
         m_currentImage = QImage();
         m_imageLabel->clear();

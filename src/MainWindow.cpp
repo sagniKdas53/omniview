@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "ZipUtils.h"
 #include "Config.h"
 
 #include <QVBoxLayout>
@@ -45,6 +46,8 @@ MainWindow::MainWindow(const QString& initialDir, QWidget* parent)
 
     // Thumbnail generation signals
     connect(&m_thumbMgr, &ThumbnailManager::thumbnailReady, this, &MainWindow::onThumbnailReady);
+    connect(&m_prefetcher, &ArchivePrefetcher::progressChanged, this,
+            [this](int, int) { updateBatchDragLabel(); });
 
     setupUi();
     applyTheme();
@@ -987,8 +990,10 @@ void MainWindow::onSelectionCountChanged(int count, const QStringList& paths) {
     m_lblBatchCount->setText(QStringLiteral("📦 %1 item(s) selected").arg(count));
     m_lblBatchCount->setStyleSheet(QStringLiteral("color: #38bdf8; font-weight: bold; font-size: 13px;"));
     m_btnBatchDrag->setFilePaths(paths);
+    // Extract selected archive entries now, so the drag does not have to.
+    m_prefetcher.setWanted(ArchivePrefetcher::Source::Selection, paths);
     if (count > 0) {
-        m_btnBatchDrag->setText(QStringLiteral("📤 Drag to Attach (%1)").arg(count));
+        updateBatchDragLabel();
         if (m_btnCopyFiles) m_btnCopyFiles->setText(QStringLiteral("📁 Copy Files (%1)").arg(count));
         if (m_btnCopyPaths) m_btnCopyPaths->setText(QStringLiteral("📋 Copy Paths (%1)").arg(count));
     } else {
@@ -998,6 +1003,23 @@ void MainWindow::onSelectionCountChanged(int count, const QStringList& paths) {
     }
     setSelectModeButtonStyle(count);
     m_batchBar->setVisible(m_selectMode || count > 0);
+}
+
+void MainWindow::updateBatchDragLabel() {
+    const QStringList paths = m_btnBatchDrag->filePaths();
+    if (paths.isEmpty()) return;
+    int archiveEntries = 0;
+    for (const QString& p : paths) {
+        if (ZipUtils::isZipPath(p)) ++archiveEntries;
+    }
+    archiveEntries = qMin(archiveEntries, ArchivePrefetcher::MAX_WANTED_PER_SOURCE);
+    const int ready = archiveEntries > 0 ? m_prefetcher.readyCount(paths) : 0;
+    if (ready < archiveEntries) {
+        m_btnBatchDrag->setText(QStringLiteral("📤 Drag to Attach (%1) · preparing %2/%3")
+            .arg(QString::number(paths.size()), QString::number(ready), QString::number(archiveEntries)));
+    } else {
+        m_btnBatchDrag->setText(QStringLiteral("📤 Drag to Attach (%1)").arg(paths.size()));
+    }
 }
 
 void MainWindow::onOpenViewer(const ImageRecord& item, int /*row*/) {

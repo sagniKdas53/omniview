@@ -1,4 +1,5 @@
 #include "GalleryView.h"
+#include "ArchivePrefetcher.h"
 #include "ColorUtils.h"
 #include "FileActions.h"
 #include "GalleryModel.h"
@@ -306,6 +307,19 @@ void GalleryView::mousePressEvent(QMouseEvent* event) {
 void GalleryView::mouseMoveEvent(QMouseEvent* event) {
     const QModelIndex hoverIdx = indexAt(event->pos());
     viewport()->setCursor(hoverIdx.isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    if (!(event->buttons() & Qt::LeftButton)) {
+        // An archive card the pointer rests on is likely to be dragged next.
+        const GalleryModel* gModel = galleryModel();
+        const ImageRecord* hovered = (gModel && hoverIdx.isValid()) ? gModel->getItem(hoverIdx.row()) : nullptr;
+        const QString hoverPath = hovered ? hovered->path : QString();
+        if (hoverPath != m_hoverPath) {
+            m_hoverPath = hoverPath;
+            if (auto* prefetcher = ArchivePrefetcher::instance()) {
+                prefetcher->setWanted(ArchivePrefetcher::Source::Hover,
+                                      hoverPath.isEmpty() ? QStringList() : QStringList{hoverPath});
+            }
+        }
+    }
 
     if (!(event->buttons() & Qt::LeftButton)) {
         if (m_pressActive) resetPressState();

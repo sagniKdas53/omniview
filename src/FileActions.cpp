@@ -1,4 +1,5 @@
 #include "FileActions.h"
+#include "ArchivePrefetcher.h"
 #include "ZipUtils.h"
 
 #include <QApplication>
@@ -12,14 +13,32 @@
 #include <QProcess>
 #include <QUrl>
 
+#include <atomic>
+
 namespace OmniView {
 namespace FileActions {
 
+namespace {
+std::atomic<int> g_syncExtractions{0};
+} // namespace
+
+int synchronousExtractionCount() {
+    return g_syncExtractions.load(std::memory_order_relaxed);
+}
+
 QStringList resolveLocalFiles(const QStringList& paths) {
+    ArchivePrefetcher* prefetcher = ArchivePrefetcher::instance();
+    if (prefetcher) {
+        prefetcher->waitUntilReady(paths, PREFETCH_WAIT_MS);
+    }
     QStringList out;
     out.reserve(paths.size());
     for (const QString& p : paths) {
-        const QString local = ZipUtils::ensureExtracted(p);
+        QString local = prefetcher ? prefetcher->readyPath(p) : QString();
+        if (local.isEmpty()) {
+            if (ZipUtils::isZipPath(p)) g_syncExtractions.fetch_add(1, std::memory_order_relaxed);
+            local = ZipUtils::ensureExtracted(p);
+        }
         if (!local.isEmpty() && QFileInfo(local).isFile()) {
             out.append(local);
         }
