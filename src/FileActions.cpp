@@ -19,7 +19,7 @@ namespace OmniView {
 namespace FileActions {
 
 namespace {
-std::atomic<int> g_syncExtractions{0};
+std::atomic<int> g_syncExtractions{0}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 } // namespace
 
 int synchronousExtractionCount() {

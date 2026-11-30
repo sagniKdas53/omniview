@@ -10,7 +10,7 @@ namespace OmniView {
 
 namespace {
 
-std::atomic<ArchivePrefetcher*> g_instance{nullptr};
+std::atomic<ArchivePrefetcher*> g_instance{nullptr}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 bool archiveVersion(const QString& compositePath, qint64* size, qint64* mtimeMs,
                     QHash<QString, QPair<qint64, qint64>>* memo = nullptr) {
