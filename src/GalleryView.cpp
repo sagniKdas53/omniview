@@ -1,4 +1,5 @@
 #include "GalleryView.h"
+#include "Theme.h"
 #include "ArchivePrefetcher.h"
 #include "ColorUtils.h"
 #include "FileActions.h"
@@ -18,34 +19,6 @@
 namespace OmniView {
 
 namespace {
-
-QString menuStyleSheet(bool dark) {
-    return QStringLiteral(
-        "QMenu {"
-        "    background-color: %1;"
-        "    color: %2;"
-        "    border: 1px solid %3;"
-        "    border-radius: 6px;"
-        "    padding: 4px;"
-        "}"
-        "QMenu::item {"
-        "    padding: 6px 20px 6px 12px;"
-        "    border-radius: 4px;"
-        "}"
-        "QMenu::item:selected {"
-        "    background-color: #4f46e5;"
-        "    color: #ffffff;"
-        "}"
-        "QMenu::separator {"
-        "    height: 1px;"
-        "    background-color: %4;"
-        "    margin: 4px 8px;"
-        "}"
-    ).arg(dark ? QStringLiteral("#1e2230") : QStringLiteral("#ffffff"),
-          dark ? QStringLiteral("#e2e8f0") : QStringLiteral("#0f172a"),
-          dark ? QStringLiteral("#334155") : QStringLiteral("#cbd5e1"),
-          dark ? QStringLiteral("#334155") : QStringLiteral("#e2e8f0"));
-}
 
 QPointF localPosOf(const QMouseEvent* e) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -555,7 +528,7 @@ void GalleryView::contextMenuEvent(QContextMenuEvent* event) {
     const bool isMulti = selectedPaths.size() > 1 && clicked && selectedPaths.contains(clicked->path);
 
     QMenu menu(this);
-    menu.setStyleSheet(menuStyleSheet(m_darkMode));
+    menu.setStyleSheet(Theme::forMode(m_darkMode).menuStyleSheet());
 
     if (isMulti) {
         auto* actCount = menu.addAction(QStringLiteral("📦 %1 files selected").arg(selectedPaths.size()));

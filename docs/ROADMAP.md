@@ -13,6 +13,8 @@ fix and must pass the Qt 5 / Qt 6 sanitizer CI.
 
 ## 1. Background zip extraction for drags (REVIEW M38)
 
+**Status:** implemented (closes #3).
+
 **Problem.** Dragging archive entries extracts each one synchronously on the GUI
 thread (`FileActions::resolveLocalFiles` → `ZipUtils::ensureExtracted`). That took
 about 2.9 s for 150 entries. On Wayland, releasing the mouse button during the
@@ -35,6 +37,8 @@ invalidates them.
 
 ## 2. Asynchronous viewer decode with prefetch (REVIEW M46)
 
+**Status:** implemented (closes #4).
+
 **Problem.** Every next/previous step decodes the image on the GUI thread. The
 size is bounded (8192 px, reduced-size JPEG decode), but large PNGs still stall
 the UI for hundreds of ms.
@@ -52,6 +56,8 @@ the UI for hundreds of ms.
 shows the right final image. Memory stays within the budget.
 
 ## 3. Lazy, paged gallery model (REVIEW M50)
+
+**Status:** implemented (closes #5).
 
 **Problem.** `MainWindow::refreshGallery` runs the full query and builds every
 `ImageRecord` on the GUI thread, about 400 ms at 100k images, on every filter
@@ -74,6 +80,8 @@ the full hash list, which `Database` will provide through a dedicated
 
 ## 4. Archive handle cache and a decompression budget (REVIEW M59, M15)
 
+**Status:** implemented (closes #6).
+
 **Problem.** Reading each archive entry reopens the zip and walks its central
 directory, which is O(N²) for big archives. Workers also have no shared limit on
 how much memory concurrent decompressions use.
@@ -91,6 +99,8 @@ memory under 8 workers stays within the budget (ASan build, `mallinfo2`).
 
 ## 5. Theme and stylesheet extraction
 
+**Status:** implemented (closes #7).
+
 **Problem.** The dark and light colours and stylesheets are spread across
 `MainWindow` and `ViewerWindow` as string literals.
 
@@ -100,6 +110,8 @@ This is a pure refactor; screenshots before and after under `QT_QPA_PLATFORM=off
 are compared pixel for pixel.
 
 ## 6. Manual checks only (no automation possible here)
+
+**Status:** open, tracked in #8.
 
 - **Drag from the context menu on Wayland (REVIEW M39).** The drag starts after
   the mouse button was released, which Wayland compositors may reject. If it

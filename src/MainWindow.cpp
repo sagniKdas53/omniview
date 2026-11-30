@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "Theme.h"
 #include "ZipUtils.h"
 #include "Config.h"
 
@@ -123,11 +124,11 @@ void MainWindow::setupUi() {
     simLayout->setSpacing(8);
 
     m_lblSimilarity = new QLabel(m_similarityBanner);
-    m_lblSimilarity->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 13px; color: #a5b4fc;"));
+    m_lblSimilarity->setStyleSheet(Theme::similarityLabelStyleSheet());
     simLayout->addWidget(m_lblSimilarity, 1);
 
     m_btnClearSimilarity = new QPushButton(QStringLiteral("✕ Clear Similarity Search"), m_similarityBanner);
-    m_btnClearSimilarity->setStyleSheet(QStringLiteral("background-color: #4338ca; color: #ffffff; padding: 4px 10px; border-radius: 4px; font-weight: bold;"));
+    m_btnClearSimilarity->setStyleSheet(Theme::similarityClearButtonStyleSheet());
     connect(m_btnClearSimilarity, &QPushButton::clicked, this, &MainWindow::onClearSimilarityClicked);
     simLayout->addWidget(m_btnClearSimilarity);
 
@@ -341,24 +342,12 @@ QWidget* MainWindow::createBatchToolbar() {
     f.setBold(true);
     f.setPointSize(10);
     m_lblBatchCount->setFont(f);
-    m_lblBatchCount->setStyleSheet(QStringLiteral("color: #38bdf8;"));
+    m_lblBatchCount->setStyleSheet(Theme::batchCountStyleSheet(false));
     layout->addWidget(m_lblBatchCount);
 
     // Direct Batch Drag Button!
     m_btnBatchDrag = new DragButton(QStringLiteral("📤 Drag to Attach"), frame);
-    m_btnBatchDrag->setStyleSheet(QStringLiteral(
-        "QPushButton {"
-        "    background-color: #4f46e5;"
-        "    color: #ffffff;"
-        "    font-weight: bold;"
-        "    padding: 6px 14px;"
-        "    border-radius: 5px;"
-        "    border: none;"
-        "}"
-        "QPushButton:hover {"
-        "    background-color: #4338ca;"
-        "}"
-    ));
+    m_btnBatchDrag->setStyleSheet(Theme::dragButtonStyleSheet(QStringLiteral("6px 14px")));
     layout->addWidget(m_btnBatchDrag);
 
     m_btnCopyFiles = new QPushButton(QStringLiteral("📁 Copy Files (Attach)"), frame);
@@ -402,24 +391,8 @@ void MainWindow::updateColorPillStyles() {
 
         btn->setText(isSel ? QStringLiteral("• %1 •").arg(lbl) : lbl);
 
-        const QString textCol = (colorId == QStringLiteral("white")) ? QStringLiteral("#0f172a") : QStringLiteral("#ffffff");
-        const QString border = isSel
-            ? QStringLiteral("border: 2px solid #ffffff; font-weight: bold;")
-            : QStringLiteral("border: 1px solid rgba(255, 255, 255, 0.25); font-weight: normal;");
-
-        btn->setStyleSheet(QStringLiteral(
-            "QPushButton {"
-            "    background-color: %1;"
-            "    color: %2;"
-            "    %3"
-            "    border-radius: 4px;"
-            "    padding: 2px 7px;"
-            "    font-size: 11px;"
-            "}"
-            "QPushButton:hover {"
-            "    border: 2px solid #00d2ff;"
-            "}"
-        ).arg(hex, textCol, border));
+        // The white pill needs dark text.
+        btn->setStyleSheet(Theme::colorPillStyleSheet(hex, colorId == QStringLiteral("white"), isSel));
     }
 }
 
@@ -427,285 +400,13 @@ void MainWindow::updateAspectPillStyles() {
     for (auto* btn : m_aspectButtons) {
         const QString aspectId = btn->property("aspectId").toString();
         const bool isSel = (m_filter.aspectType() == aspectId);
-
-        if (isSel) {
-            btn->setStyleSheet(QStringLiteral(
-                "QPushButton {"
-                "    background-color: #4f46e5;"
-                "    color: #ffffff;"
-                "    border: 1px solid #6366f1;"
-                "    border-radius: 4px;"
-                "    padding: 3px 9px;"
-                "    font-size: 11px;"
-                "    font-weight: bold;"
-                "}"
-            ));
-        } else {
-            const QString bg = m_darkMode ? QStringLiteral("#1e2438") : QStringLiteral("#f1f5f9");
-            const QString text = m_darkMode ? QStringLiteral("#dce1eb") : QStringLiteral("#334155");
-            const QString bColor = m_darkMode ? QStringLiteral("#2d3241") : QStringLiteral("#cbd5e1");
-            const QString hoverBg = m_darkMode ? QStringLiteral("#283046") : QStringLiteral("#e2e8f0");
-            btn->setStyleSheet(QStringLiteral(
-                "QPushButton {"
-                "    background-color: %1;"
-                "    color: %2;"
-                "    border: 1px solid %3;"
-                "    border-radius: 4px;"
-                "    padding: 3px 9px;"
-                "    font-size: 11px;"
-                "    font-weight: normal;"
-                "}"
-                "QPushButton:hover {"
-                "    background-color: %4;"
-                "    border-color: #4f46e5;"
-                "}"
-            ).arg(bg, text, bColor, hoverBg));
-        }
+        btn->setStyleSheet(Theme::forMode(m_darkMode).aspectPillStyleSheet(isSel));
     }
 }
 
 void MainWindow::applyTheme() {
-    if (m_darkMode) {
-        setStyleSheet(QStringLiteral(
-            "QMainWindow, QWidget {"
-            "    font-family: \"Noto Sans\", \"Ubuntu\", \"DejaVu Sans\", \"Symbola\", \"Noto Color Emoji\", \"Segoe UI Emoji\", sans-serif;"
-            "}"
-            "QMainWindow {"
-            "    background-color: #161922;"
-            "    color: #dce1eb;"
-            "}"
-            "QSplitter::handle {"
-            "    background-color: #2d3241;"
-            "}"
-            "QLineEdit, QComboBox {"
-            "    background-color: #1e2438;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 5px;"
-            "    color: #dce1eb;"
-            "    padding: 5px 8px;"
-            "}"
-            "QLineEdit:focus, QComboBox:focus {"
-            "    border-color: #4f46e5;"
-            "}"
-            "QComboBox QAbstractItemView {"
-            "    background-color: #1e2438;"
-            "    color: #dce1eb;"
-            "    selection-background-color: #4f46e5;"
-            "    selection-color: #ffffff;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 5px;"
-            "}"
-            "QPushButton {"
-            "    background-color: #1e2438;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 5px;"
-            "    color: #dce1eb;"
-            "    padding: 5px 12px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: #283046;"
-            "    border-color: #4f46e5;"
-            "}"
-            "QPushButton:checked {"
-            "    background-color: #4f46e5;"
-            "    color: #ffffff;"
-            "    border-color: #6366f1;"
-            "}"
-            "QListWidget {"
-            "    background-color: #161922;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 6px;"
-            "    color: #dce1eb;"
-            "    outline: none;"
-            "    padding: 4px;"
-            "}"
-            "QListWidget::item {"
-            "    padding: 6px 10px;"
-            "    border-radius: 5px;"
-            "    margin: 1px 2px;"
-            "}"
-            "QListWidget::item:hover {"
-            "    background-color: #222838;"
-            "}"
-            "QListWidget::item:selected {"
-            "    background-color: #1e293b;"
-            "    color: #38bdf8;"
-            "    font-weight: bold;"
-            "}"
-            "QFrame {"
-            "    background-color: #161922;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 6px;"
-            "}"
-            "QFrame#batchToolbar {"
-            "    background-color: #0f172a;"
-            "    border: 1px solid #1e3a8a;"
-            "    border-radius: 8px;"
-            "}"
-            "QFrame#similarityBanner {"
-            "    background-color: #1e1b4b;"
-            "    border: 1px solid #4f46e5;"
-            "    border-radius: 6px;"
-            "}"
-            "QLabel {"
-            "    background-color: transparent;"
-            "    color: #dce1eb;"
-            "}"
-            "QScrollBar:vertical {"
-            "    background: #161922;"
-            "    width: 8px;"
-            "    margin: 0px;"
-            "}"
-            "QScrollBar::handle:vertical {"
-            "    background: #334155;"
-            "    min-height: 20px;"
-            "    border-radius: 4px;"
-            "}"
-            "QScrollBar::handle:vertical:hover {"
-            "    background: #4f46e5;"
-            "}"
-            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
-            "    height: 0px;"
-            "}"
-            "QScrollBar:horizontal {"
-            "    background: #161922;"
-            "    height: 8px;"
-            "    margin: 0px;"
-            "}"
-            "QScrollBar::handle:horizontal {"
-            "    background: #334155;"
-            "    min-width: 20px;"
-            "    border-radius: 4px;"
-            "}"
-            "QScrollBar::handle:horizontal:hover {"
-            "    background: #4f46e5;"
-            "}"
-            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {"
-            "    width: 0px;"
-            "}"
-        ));
-        m_btnTheme->setText(QStringLiteral("🌙 Dark"));
-    } else {
-        setStyleSheet(QStringLiteral(
-            "QMainWindow, QWidget {"
-            "    font-family: \"Noto Sans\", \"Ubuntu\", \"DejaVu Sans\", \"Symbola\", \"Noto Color Emoji\", \"Segoe UI Emoji\", sans-serif;"
-            "}"
-            "QMainWindow {"
-            "    background-color: #f8fafc;"
-            "    color: #0f172a;"
-            "}"
-            "QSplitter::handle {"
-            "    background-color: #cbd5e1;"
-            "}"
-            "QLineEdit, QComboBox {"
-            "    background-color: #ffffff;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 5px;"
-            "    color: #0f172a;"
-            "    padding: 5px 8px;"
-            "}"
-            "QLineEdit:focus, QComboBox:focus {"
-            "    border-color: #4f46e5;"
-            "}"
-            "QComboBox QAbstractItemView {"
-            "    background-color: #ffffff;"
-            "    color: #0f172a;"
-            "    selection-background-color: #4f46e5;"
-            "    selection-color: #ffffff;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 5px;"
-            "}"
-            "QPushButton {"
-            "    background-color: #ffffff;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 5px;"
-            "    color: #0f172a;"
-            "    padding: 5px 12px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: #f1f5f9;"
-            "    border-color: #4f46e5;"
-            "}"
-            "QPushButton:checked {"
-            "    background-color: #4f46e5;"
-            "    color: #ffffff;"
-            "    border-color: #4338ca;"
-            "}"
-            "QListWidget {"
-            "    background-color: #ffffff;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 6px;"
-            "    color: #0f172a;"
-            "    outline: none;"
-            "    padding: 4px;"
-            "}"
-            "QListWidget::item {"
-            "    padding: 6px 10px;"
-            "    border-radius: 5px;"
-            "    margin: 1px 2px;"
-            "}"
-            "QListWidget::item:hover {"
-            "    background-color: #f1f5f9;"
-            "}"
-            "QListWidget::item:selected {"
-            "    background-color: #e0f2fe;"
-            "    color: #0284c7;"
-            "    font-weight: bold;"
-            "}"
-            "QFrame {"
-            "    background-color: #ffffff;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 6px;"
-            "}"
-            "QFrame#batchToolbar {"
-            "    background-color: #f0f5ff;"
-            "    border: 1px solid #b4c8f0;"
-            "    border-radius: 8px;"
-            "}"
-            "QFrame#similarityBanner {"
-            "    background-color: #e0e7ff;"
-            "    border: 1px solid #6366f1;"
-            "    border-radius: 6px;"
-            "}"
-            "QLabel {"
-            "    background-color: transparent;"
-            "    color: #0f172a;"
-            "}"
-            "QScrollBar:vertical {"
-            "    background: #f8fafc;"
-            "    width: 8px;"
-            "    margin: 0px;"
-            "}"
-            "QScrollBar::handle:vertical {"
-            "    background: #cbd5e1;"
-            "    min-height: 20px;"
-            "    border-radius: 4px;"
-            "}"
-            "QScrollBar::handle:vertical:hover {"
-            "    background: #4f46e5;"
-            "}"
-            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
-            "    height: 0px;"
-            "}"
-            "QScrollBar:horizontal {"
-            "    background: #f8fafc;"
-            "    height: 8px;"
-            "    margin: 0px;"
-            "}"
-            "QScrollBar::handle:horizontal {"
-            "    background: #cbd5e1;"
-            "    min-width: 20px;"
-            "    border-radius: 4px;"
-            "}"
-            "QScrollBar::handle:horizontal:hover {"
-            "    background: #4f46e5;"
-            "}"
-            "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {"
-            "    width: 0px;"
-            "}"
-        ));
-        m_btnTheme->setText(QStringLiteral("☀️ Light"));
-    }
+    setStyleSheet(Theme::forMode(m_darkMode).mainWindowStyleSheet());
+    m_btnTheme->setText(m_darkMode ? QStringLiteral("🌙 Dark") : QStringLiteral("☀️ Light"));
 
     updateColorPillStyles();
     updateAspectPillStyles();
@@ -947,16 +648,7 @@ void MainWindow::onCardSizeChanged(int value) {
 void MainWindow::setSelectModeButtonStyle(int count) {
     if (m_selectMode) {
         m_btnSelectMode->setText(QStringLiteral("☑ Selecting (%1)").arg(count));
-        m_btnSelectMode->setStyleSheet(QStringLiteral(
-            "QPushButton {"
-            "    background-color: #12263e;"
-            "    color: #00d2ff;"
-            "    border: 1.5px solid #00d2ff;"
-            "    font-weight: bold;"
-            "    border-radius: 5px;"
-            "    padding: 5px 12px;"
-            "}"
-        ));
+        m_btnSelectMode->setStyleSheet(Theme::selectModeActiveStyleSheet());
     } else {
         m_btnSelectMode->setText(QStringLiteral("☑ Batch Select"));
         m_btnSelectMode->setStyleSheet(QString());
@@ -997,7 +689,7 @@ void MainWindow::onFolderSearchChanged(const QString& /*text*/) {
 
 void MainWindow::onSelectionCountChanged(int count, const QStringList& paths) {
     m_lblBatchCount->setText(QStringLiteral("📦 %1 item(s) selected").arg(count));
-    m_lblBatchCount->setStyleSheet(QStringLiteral("color: #38bdf8; font-weight: bold; font-size: 13px;"));
+    m_lblBatchCount->setStyleSheet(Theme::batchCountStyleSheet(true));
     m_btnBatchDrag->setFilePaths(paths);
     // Extract selected archive entries now, so the drag does not have to.
     m_prefetcher.setWanted(ArchivePrefetcher::Source::Selection, paths);

@@ -1,4 +1,5 @@
 #include "ViewerWindow.h"
+#include "Theme.h"
 #include "ColorUtils.h"
 #include "FileActions.h"
 #include "ZipUtils.h"
@@ -142,19 +143,7 @@ ViewerWindow::ViewerWindow(QWidget* parent)
 
     // Direct Drag-and-Drop Button (Indigo pill)
     m_dragBtn = new DragButton(QStringLiteral("📤 Drag to Attach"), this);
-    m_dragBtn->setStyleSheet(QStringLiteral(
-        "QPushButton {"
-        "    background-color: #4f46e5;"
-        "    color: #ffffff;"
-        "    font-weight: bold;"
-        "    padding: 5px 12px;"
-        "    border-radius: 5px;"
-        "    border: none;"
-        "}"
-        "QPushButton:hover {"
-        "    background-color: #4338ca;"
-        "}"
-    ));
+    m_dragBtn->setStyleSheet(Theme::dragButtonStyleSheet(QStringLiteral("5px 12px")));
     toolLayout->addWidget(m_dragBtn);
 
     m_btnFav = new QPushButton(QStringLiteral("⭐ Favorite"), this);
@@ -195,7 +184,7 @@ ViewerWindow::ViewerWindow(QWidget* parent)
     toolLayout->addStretch(1);
 
     m_infoLabel = new QLabel(this);
-    m_infoLabel->setStyleSheet(QStringLiteral("color: #38bdf8; font-weight: bold; font-size: 11px;"));
+    m_infoLabel->setStyleSheet(Theme::viewerInfoStyleSheet());
     toolLayout->addWidget(m_infoLabel);
 
     mainLayout->addWidget(toolBar);
@@ -232,61 +221,7 @@ void ViewerWindow::setDarkMode(bool dark) {
 }
 
 void ViewerWindow::applyTheme() {
-    if (m_darkMode) {
-        setStyleSheet(QStringLiteral(
-            "QMainWindow, QWidget {"
-            "    font-family: \"Noto Sans\", \"Ubuntu\", \"DejaVu Sans\", \"Symbola\", \"Noto Color Emoji\", \"Segoe UI Emoji\", sans-serif;"
-            "    background-color: #161922;"
-            "    color: #dce1eb;"
-            "}"
-            "QPushButton {"
-            "    background-color: #1e2438;"
-            "    color: #dce1eb;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 5px;"
-            "    padding: 5px 10px;"
-            "    font-size: 11px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: #283046;"
-            "    border-color: #4f46e5;"
-            "}"
-            "QScrollArea {"
-            "    background-color: #0b0f19;"
-            "    border: none;"
-            "}"
-            "QLabel {"
-            "    color: #94a3b8;"
-            "}"
-        ));
-    } else {
-        setStyleSheet(QStringLiteral(
-            "QMainWindow, QWidget {"
-            "    font-family: \"Noto Sans\", \"Ubuntu\", \"DejaVu Sans\", \"Symbola\", \"Noto Color Emoji\", \"Segoe UI Emoji\", sans-serif;"
-            "    background-color: #f8fafc;"
-            "    color: #0f172a;"
-            "}"
-            "QPushButton {"
-            "    background-color: #ffffff;"
-            "    color: #0f172a;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 5px;"
-            "    padding: 5px 10px;"
-            "    font-size: 11px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: #f1f5f9;"
-            "    border-color: #4f46e5;"
-            "}"
-            "QScrollArea {"
-            "    background-color: #e2e8f0;"
-            "    border: none;"
-            "}"
-            "QLabel {"
-            "    color: #475569;"
-            "}"
-        ));
-    }
+    setStyleSheet(Theme::forMode(m_darkMode).viewerStyleSheet());
 }
 
 void ViewerWindow::showImage(const QVector<ImageRecord>& items, int index) {
