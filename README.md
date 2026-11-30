@@ -79,7 +79,8 @@ cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
 
 Sanitizer suppressions in `tools/sanitizers/` cover uninstrumented Qt libraries only.
 `tools/theme-screenshots/` builds a small tool that dumps every widget's stylesheet and grabs the
-main window, viewer and card menu in both themes. Run it on two trees to check a styling change
+main window, viewer and card menu in both themes (`SHOT_OUT=<dir> [SHOT_BASE=<dir>] ./theme_shot`).
+Run it on two trees with the same `SHOT_BASE` to check a styling change
 pixel for pixel.
 
 Static analysis: `clang-tidy -p <build dir with CMAKE_EXPORT_COMPILE_COMMANDS=ON> src/*.cpp tests/*.cpp`

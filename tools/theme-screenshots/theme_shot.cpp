@@ -1,7 +1,10 @@
 // Dumps every widget's stylesheet and grabs the main window, the viewer and the
 // card menu in both themes, so a styling refactor can be checked pixel for
 // pixel: run it on the old and the new tree and compare the output folders.
-// Usage: SHOT_BASE=<scratch dir> SHOT_OUT=<output dir> QT_QPA_PLATFORM=offscreen ./theme_shot
+// Usage: SHOT_OUT=<output dir> [SHOT_BASE=<dir>] QT_QPA_PLATFORM=offscreen ./theme_shot
+// Scratch data (library, cache) goes in a private temporary directory, or in
+// <SHOT_BASE>/theme-shot-scratch when SHOT_BASE is set. Pass the same SHOT_BASE
+// to both runs of a comparison: the library path is drawn in the main window.
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QDir>
@@ -15,6 +18,7 @@
 #include <QTest>
 #include <QTextStream>
 #include <QTimer>
+#include <cstdio>
 #include <functional>
 #include "MainWindow.h"
 #include "GalleryView.h"
@@ -41,8 +45,22 @@ static void dump(QTextStream& out, QWidget* root, const QString& tag) {
 
 int main(int argc, char** argv) {
     const QString outDir = QString::fromLocal8Bit(qgetenv("SHOT_OUT"));
-    const QString base = QString::fromLocal8Bit(qgetenv("SHOT_BASE"));
-    QDir(base).removeRecursively();
+    if (outDir.isEmpty()) {
+        fprintf(stderr, "usage: SHOT_OUT=<output dir> QT_QPA_PLATFORM=offscreen %s\n", argv[0]);
+        return 2;
+    }
+    // Only a directory this tool owns is ever cleared: a private temporary
+    // directory, or the fixed subdirectory of SHOT_BASE.
+    QTemporaryDir scratch;
+    const QString shotBase = QString::fromLocal8Bit(qgetenv("SHOT_BASE"));
+    QString base;
+    if (shotBase.isEmpty()) {
+        if (!scratch.isValid()) qFatal("could not create a temporary directory");
+        base = scratch.path();
+    } else {
+        base = QDir(shotBase).absoluteFilePath(QStringLiteral("theme-shot-scratch"));
+        QDir(base).removeRecursively();
+    }
     QDir().mkpath(base + "/cache");
     QDir().mkpath(base + "/root");
     qputenv("OMNIVIEW_CACHE_DIR", (base + "/cache").toUtf8());
