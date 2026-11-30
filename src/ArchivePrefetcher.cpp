@@ -108,8 +108,14 @@ void ArchivePrefetcher::rebuildQueueLocked() {
     QSet<QString> seen;
     VersionMemo memo;
     m_queue.clear();
+    // Urgent entries are about to be waited on, so a done entry whose file was
+    // deleted since must be extracted again. Others skip that stat() per entry.
+    const QSet<QString> urgent(m_urgent.cbegin(), m_urgent.cend());
     for (const QString& p : order) {
-        if (seen.contains(p) || m_running.contains(p) || isDoneLocked(p, &memo, false)) continue;
+        if (seen.contains(p) || m_running.contains(p)
+            || isDoneLocked(p, &memo, urgent.contains(p))) {
+            continue;
+        }
         seen.insert(p);
         m_queue << p;
     }
