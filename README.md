@@ -30,7 +30,7 @@ OmniView CPP is a native, high-performance C++ implementation of OmniView built 
 - **Full-Featured Sub-Window Image Viewer**:
   - Non-modal sub-window allowing side-by-side comparison with the gallery.
   - Smooth pan and zoom (`+`, `-`, mouse wheel, `1:1`, and fit-to-screen `⛶ Fit`).
-  - Arrow key navigation (`Left` / `Right`).
+  - Arrow key navigation (`Left` / `Right`). Images decode in the background: the cached thumbnail shows at once, and the next and previous images are prefetched.
   - Dedicated `🖐 Drag to Attach` button right on the viewer toolbar.
   - One-click file copying, path copying, and folder opening (`xdg-open`).
 - **Dark & Light Mode**:

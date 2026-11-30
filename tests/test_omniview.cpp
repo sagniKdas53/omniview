@@ -570,6 +570,7 @@ private slots:
         };
 
         viewer.showImage(items, 0);
+        QTRY_VERIFY(!viewer.isLoading());
         QCoreApplication::processEvents();
 
         QVERIFY(viewer.windowTitle().contains(QStringLiteral("highres.png")));

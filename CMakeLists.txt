@@ -64,6 +64,7 @@ add_library(omniview_core STATIC
     src/GalleryModel.cpp    src/GalleryModel.h
     src/GalleryDelegate.cpp src/GalleryDelegate.h
     src/GalleryView.cpp     src/GalleryView.h
+    src/ImageDecoder.cpp    src/ImageDecoder.h
     src/ViewerWindow.cpp    src/ViewerWindow.h
     src/MainWindow.cpp      src/MainWindow.h
 )
@@ -115,6 +116,7 @@ omniview_add_test(imaging_tests             tests/test_imaging.cpp)
 omniview_add_test(zip_scanner_tests         tests/test_zip_scanner.cpp)
 omniview_add_test(thumbnail_tests           tests/test_thumbnails.cpp)
 omniview_add_test(ui_tests                  tests/test_ui.cpp)
+omniview_add_test(viewer_tests              tests/test_viewer.cpp)
 # The viewer's HiDPI rendering, at a device pixel ratio of 2.
 add_test(NAME ui_tests_hidpi COMMAND ui_tests viewerBackingStoreIsBounded)
 set_tests_properties(ui_tests_hidpi PROPERTIES

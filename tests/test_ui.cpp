@@ -489,6 +489,7 @@ private slots:
         QVERIFY(favButton);
         QVERIFY(favButton->text().contains(QStringLiteral("Favorited")));
         QTest::keyClick(&viewer, Qt::Key_Right);
+        QTRY_VERIFY(!viewer.isLoading());
         QVERIFY2(viewer.windowTitle().startsWith(QStringLiteral("bad%2C.png")), qPrintable(viewer.windowTitle()));
         QVERIFY(!favButton->text().contains(QStringLiteral("Favorited")));
         bool reported = false;
@@ -508,6 +509,7 @@ private slots:
         viewer.resize(900, 600);
         viewer.showImage({tall}, 0);
         QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(!viewer.isLoading());
         QCoreApplication::processEvents();
         const double fit = viewer.zoomFactor();
         QVERIFY(fit < 0.1);
@@ -527,6 +529,7 @@ private slots:
         viewer.resize(900, 600);
         viewer.showImage({wide}, 0);
         QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(!viewer.isLoading());
         for (int i = 0; i < 100 && viewer.zoomFactor() < ViewerWindow::MAX_ZOOM; ++i) {
             QTest::keyClick(&viewer, Qt::Key_Plus);
         }
@@ -563,6 +566,7 @@ private slots:
         viewer.resize(900, 700);
         viewer.showImage({big}, 0);
         QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(!viewer.isLoading());
         QTest::keyClick(&viewer, Qt::Key_0); // 1:1, so the scroll area can scroll
         QCOMPARE(viewer.zoomFactor(), 1.0);
         auto* vp = viewer.findChild<QScrollArea*>()->viewport();

@@ -28,6 +28,8 @@ MainWindow::MainWindow(const QString& initialDir, QWidget* parent)
     resize(1380, 880);
 
     m_viewerWindow = new ViewerWindow(this);
+    m_viewerWindow->setPreviewProvider(
+        [this](const QString& path) { return m_thumbMgr.getCachedPixmap(path); });
     connect(m_viewerWindow, &ViewerWindow::favoriteToggled, this,
             [this](int /*idx*/, const QString& path) { toggleFavoriteForPath(path); });
 

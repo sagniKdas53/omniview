@@ -89,6 +89,9 @@ ViewerWindow::ViewerWindow(QWidget* parent)
     setWindowTitle(QStringLiteral("OmniView — Image Viewer"));
     resize(1100, 780);
 
+    m_decoder = new ImageDecoder(QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION), this);
+    connect(m_decoder, &ImageDecoder::decoded, this, &ViewerWindow::onDecoded);
+
     auto* centralWidget = new QWidget(this);
     setCentralWidget(centralWidget);
 
@@ -286,6 +289,8 @@ void ViewerWindow::applyTheme() {
 }
 
 void ViewerWindow::showImage(const QVector<ImageRecord>& items, int index) {
+    // A new list may hold changed files under the same paths: start clean.
+    m_decodeCache.clear();
     m_items = items;
     m_currentIndex = m_items.isEmpty() ? -1 : qBound(0, index, static_cast<int>(m_items.size()) - 1);
     m_fitMode = true;
@@ -306,19 +311,68 @@ void ViewerWindow::loadCurrentImage() {
     m_currentImage = QImage();
     m_originalSize = QSize();
     m_loadError.clear();
+    m_loading = false;
     m_wheelAccumulator = 0;
     if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) {
         m_dragBtn->setFilePath(QString());
+        m_decoder->cancelPending();
         return;
     }
-    const QString path = m_items.at(m_currentIndex).path;
-    m_dragBtn->setFilePath(path);
-    // Bounded, EXIF-aware decode: anything larger than the largest view we
-    // ever render is decoded at reduced size where the format allows it.
-    m_currentImage = ColorUtils::loadImage(
-        path, QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION), &m_originalSize, &m_loadError);
+    const ImageRecord& item = m_items.at(m_currentIndex);
+    m_dragBtn->setFilePath(item.path);
+
+    if (const DecodedImage* cached = m_decodeCache.find(item.path)) {
+        applyDecoded(*cached);
+    } else {
+        // Show the thumbnail scaled up right away; the full decode replaces it.
+        m_loading = true;
+        const QPixmap preview = m_previewProvider ? m_previewProvider(item.path) : QPixmap();
+        if (!preview.isNull()) {
+            m_currentImage = preview.toImage();
+            if (item.width > 0 && item.height > 0) {
+                m_originalSize = QSize(item.width, item.height);
+            }
+        }
+    }
+    requestDecodes();
+}
+
+QStringList ViewerWindow::neighbourhoodPaths() const {
+    // Current first, then the next and previous items for prefetch.
+    QStringList paths;
+    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return paths;
+    paths << m_items.at(m_currentIndex).path;
+    if (m_currentIndex + 1 < m_items.size()) paths << m_items.at(m_currentIndex + 1).path;
+    if (m_currentIndex > 0) paths << m_items.at(m_currentIndex - 1).path;
+    return paths;
+}
+
+void ViewerWindow::requestDecodes() {
+    QStringList wanted;
+    for (const QString& path : neighbourhoodPaths()) {
+        if (!m_decodeCache.contains(path)) wanted << path;
+    }
+    m_decoder->setWanted(wanted);
+}
+
+void ViewerWindow::applyDecoded(const DecodedImage& decoded) {
+    m_loading = false;
+    m_currentImage = decoded.image;
+    m_originalSize = decoded.originalSize;
+    m_loadError = decoded.error;
     if (m_currentImage.isNull() && m_loadError.isEmpty()) {
         m_loadError = QStringLiteral("Could not load image");
+    }
+}
+
+void ViewerWindow::onDecoded(const DecodedImage& decoded) {
+    // Results for items we have moved away from are dropped, not cached.
+    if (!neighbourhoodPaths().contains(decoded.path)) return;
+    m_decodeCache.insert(decoded);
+    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_items.size()
+        && m_items.at(m_currentIndex).path == decoded.path) {
+        applyDecoded(decoded);
+        updateDisplay();
     }
 }
 
@@ -336,6 +390,13 @@ void ViewerWindow::updateDisplay() {
     setWindowTitle(QStringLiteral("%1 — OmniView Viewer (%2 / %3)")
         .arg(item.filename, QString::number(m_currentIndex + 1), QString::number(m_items.size())));
 
+    if (m_currentImage.isNull() && m_loading) {
+        m_imageLabel->setFixedSize(m_scrollArea->viewport()->size());
+        m_imageLabel->setText(QStringLiteral("Loading…"));
+        m_infoLabel->setText(QStringLiteral("%1 / %2 — loading…")
+            .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size())));
+        return;
+    }
     if (m_currentImage.isNull()) {
         m_imageLabel->setFixedSize(m_scrollArea->viewport()->size());
         m_imageLabel->setText(QStringLiteral("⚠ %1").arg(m_loadError));
@@ -388,10 +449,11 @@ void ViewerWindow::updateDisplay() {
 
     const double mb = static_cast<double>(item.fileSize) / (1024.0 * 1024.0);
     const double shownZoom = static_cast<double>(targetSize.width()) / origSize.width();
-    m_infoLabel->setText(QStringLiteral("%1 / %2 — %3×%4 (%5 MB, %6%)")
+    m_infoLabel->setText(QStringLiteral("%1 / %2 — %3×%4 (%5 MB, %6%)%7")
         .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size()),
              QString::number(origSize.width()), QString::number(origSize.height()),
-             QString::number(mb, 'f', 1), QString::number(qRound(shownZoom * 100.0))));
+             QString::number(mb, 'f', 1), QString::number(qRound(shownZoom * 100.0)),
+             m_loading ? QStringLiteral(" — loading…") : QString()));
 }
 
 void ViewerWindow::zoomBy(double factor) {
@@ -449,6 +511,13 @@ void ViewerWindow::copyPath() {
 }
 
 void ViewerWindow::copyImage() {
+    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_items.size()) {
+        // Never copy the scaled-up preview: decode the real image now.
+        const QImage full = ColorUtils::loadImage(m_items.at(m_currentIndex).path,
+                                                  QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION));
+        if (!full.isNull()) QApplication::clipboard()->setImage(full);
+        return;
+    }
     if (m_currentImage.isNull()) return;
     QApplication::clipboard()->setImage(m_currentImage);
 }
@@ -556,7 +625,10 @@ void ViewerWindow::showEvent(QShowEvent* event) {
 void ViewerWindow::hideEvent(QHideEvent* event) {
     QMainWindow::hideEvent(event);
     if (!event->spontaneous()) {
-        // Closed (not minimized): release the decoded image and pixmap.
+        // Closed (not minimized): release the decoded images and pixmap.
+        m_decoder->cancelPending();
+        m_decodeCache.clear();
+        m_loading = false;
         m_currentImage = QImage();
         m_imageLabel->clear();
         m_currentIndex = -1;
