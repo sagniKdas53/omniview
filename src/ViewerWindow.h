@@ -116,6 +116,7 @@ private:
     ImageDecoder* m_decoder = nullptr;
     DecodedImageCache m_decodeCache{DECODE_CACHE_ENTRIES, DECODE_CACHE_BYTES};
     std::function<QPixmap(const QString&)> m_previewProvider;
+    quint64 m_listGeneration = 0; // bumped for every new list; tags decode requests
     bool m_loading = false;     // m_currentImage is a preview (or empty) until the decode lands
 
     QImage m_currentImage;

@@ -225,6 +225,59 @@ private slots:
         QVERIFY(cache.contains(QStringLiteral("huge")));
     }
 
+    void reopenedListNeverShowsAnInFlightOldDecode() {
+        QTemporaryDir tmp;
+        auto items = colouredImages(tmp, 1);
+        auto gate = std::make_shared<DecodeGate>();
+        ViewerWindow viewer;
+        GateGuard guard(gate);
+        viewer.decoder()->setDecodeFunction(gatedDecode(gate, QThread::currentThread()));
+        viewer.showImage(items, 0);
+        QTRY_COMPARE(gate->started.load(), 1);   // old decode is running
+
+        // The file changes and the gallery reopens the viewer on it.
+        QImage changed(64, 48, QImage::Format_RGB32);
+        changed.fill(Qt::white);
+        QVERIFY(changed.save(items.first().path));
+        viewer.showImage(items, 0);
+        QTRY_COMPARE(gate->started.load(), 2);   // decoded again, not skipped
+
+        gate->release();
+        QTRY_VERIFY(!viewer.isLoading());
+        QTest::qWait(100);
+        QCOMPARE(centreColour(viewer.currentImage()), QColor(Qt::white));
+    }
+
+    void freeDecoderSlotIsUsedWhileAnotherDecodeRuns() {
+        QTemporaryDir tmp;
+        const auto items = colouredImages(tmp, 2);
+        auto gate = std::make_shared<DecodeGate>();
+        ImageDecoder decoder(QSize(1000, 1000));
+        GateGuard guard(gate);
+        decoder.setDecodeFunction(gatedDecode(gate, QThread::currentThread()));
+        decoder.setWanted({items.at(0).path});
+        QTRY_COMPARE(gate->started.load(), 1);
+        decoder.setWanted({items.at(1).path}); // one queued, one slot free
+        QTRY_COMPARE(gate->started.load(), 2);
+        gate->release();
+    }
+
+    void prefetchNeverEvictsTheCurrentNeighbourhood() {
+        QTemporaryDir tmp;
+        const auto items = colouredImages(tmp, 5);
+        ViewerWindow viewer;
+        viewer.showImage(items, 2);
+        QTRY_COMPARE(viewer.decodeCache().count(), 3);
+        QTest::keyClick(&viewer, Qt::Key_Right);      // now at 3: wants 2, 3, 4
+        QTRY_VERIFY(viewer.decodeCache().contains(items.at(4).path));
+        QVERIFY(viewer.decodeCache().contains(items.at(2).path));
+        QVERIFY(viewer.decodeCache().contains(items.at(3).path));
+        QVERIFY(!viewer.decodeCache().contains(items.at(1).path));
+        QTest::keyClick(&viewer, Qt::Key_Left);       // back to 2: no decode needed
+        QVERIFY(!viewer.isLoading());
+        QCOMPARE(centreColour(viewer.currentImage()), QColor(kColors[2]));
+    }
+
     void failedDecodeIsReportedAsync() {
         QTemporaryDir tmp;
         ImageRecord bad;

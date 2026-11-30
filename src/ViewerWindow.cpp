@@ -289,8 +289,10 @@ void ViewerWindow::applyTheme() {
 }
 
 void ViewerWindow::showImage(const QVector<ImageRecord>& items, int index) {
-    // A new list may hold changed files under the same paths: start clean.
+    // A new list may hold changed files under the same paths: start clean,
+    // and ignore decodes still in flight for the old list.
     m_decodeCache.clear();
+    ++m_listGeneration;
     m_items = items;
     m_currentIndex = m_items.isEmpty() ? -1 : qBound(0, index, static_cast<int>(m_items.size()) - 1);
     m_fitMode = true;
@@ -348,11 +350,15 @@ QStringList ViewerWindow::neighbourhoodPaths() const {
 }
 
 void ViewerWindow::requestDecodes() {
+    // The cache only ever holds the current neighbourhood, so a prefetch can
+    // never evict a neighbour in favour of an image we have moved away from.
+    const QStringList neighbourhood = neighbourhoodPaths();
+    m_decodeCache.retainOnly(neighbourhood);
     QStringList wanted;
-    for (const QString& path : neighbourhoodPaths()) {
+    for (const QString& path : neighbourhood) {
         if (!m_decodeCache.contains(path)) wanted << path;
     }
-    m_decoder->setWanted(wanted);
+    m_decoder->setWanted(wanted, m_listGeneration);
 }
 
 void ViewerWindow::applyDecoded(const DecodedImage& decoded) {
@@ -366,7 +372,9 @@ void ViewerWindow::applyDecoded(const DecodedImage& decoded) {
 }
 
 void ViewerWindow::onDecoded(const DecodedImage& decoded) {
-    // Results for items we have moved away from are dropped, not cached.
+    // Results for an older list, or for items we have moved away from, are
+    // dropped, not cached.
+    if (decoded.generation != m_listGeneration) return;
     if (!neighbourhoodPaths().contains(decoded.path)) return;
     m_decodeCache.insert(decoded);
     if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_items.size()
@@ -628,6 +636,7 @@ void ViewerWindow::hideEvent(QHideEvent* event) {
         // Closed (not minimized): release the decoded images and pixmap.
         m_decoder->cancelPending();
         m_decodeCache.clear();
+        ++m_listGeneration;
         m_loading = false;
         m_currentImage = QImage();
         m_imageLabel->clear();
