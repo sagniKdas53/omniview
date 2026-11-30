@@ -39,6 +39,27 @@ public:
     static bool isHiddenInnerPath(const QString& innerPath);
     static QString extractedCacheDir();
 
+    // --- Archive handle cache (REVIEW M59) ------------------------------------
+    // readZipEntryBytes keeps the last ARCHIVE_HANDLES_PER_THREAD archives open
+    // per thread, keyed by path, size and mtime, with a name -> entry index, so
+    // reading many entries of one archive opens and walks it once per thread.
+    // Handles are closed when their thread ends.
+    static constexpr int ARCHIVE_HANDLES_PER_THREAD = 4;
+    // Closes the calling thread's cached handles.
+    static void releaseThreadArchiveCache();
+    // Diagnostics (tests): successful archive opens so far, and handles open now.
+    static int archiveOpenCount();
+    static int liveArchiveHandles();
+
+    // --- Decompression budget (REVIEW M15) --------------------------------------
+    // Concurrent decompressions across all threads may hold at most this many
+    // bytes of uncompressed output; an extraction waits until its entry fits.
+    static constexpr qint64 DEFAULT_DECOMPRESSION_BUDGET = 256LL * 1024 * 1024;
+    static void setDecompressionBudget(qint64 bytes); // tests
+    static qint64 decompressionBudget();
+    static qint64 decompressionPeak();               // highest bytes held at once
+    static void resetDecompressionPeak();
+
     static constexpr qint64 MAX_UNCOMPRESSED_ENTRY_SIZE = 128LL * 1024 * 1024; // per entry
     // Entries above this size must not be compressed more than MAX_RATIO:1;
     // real image formats are already compressed, so huge ratios mean a bomb.

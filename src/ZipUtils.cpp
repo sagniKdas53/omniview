@@ -9,7 +9,14 @@
 #include <QDateTime>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QHash>
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <vector>
 
 namespace OmniView {
@@ -78,14 +85,24 @@ bool exceedsSizeLimits(const mz_zip_archive_file_stat& stat) {
            && compressed * ZipUtils::MAX_COMPRESSION_RATIO < uncompressed;
 }
 
+std::atomic<int> g_archiveOpens{0};
+std::atomic<int> g_liveHandles{0};
+
 class ZipReader {
 public:
     explicit ZipReader(const QString& zipPath) {
         std::memset(&m_zip, 0, sizeof(m_zip));
         m_open = mz_zip_reader_init_file(&m_zip, zipPath.toUtf8().constData(), 0);
+        if (m_open) {
+            g_archiveOpens.fetch_add(1, std::memory_order_relaxed);
+            g_liveHandles.fetch_add(1, std::memory_order_relaxed);
+        }
     }
     ~ZipReader() {
-        if (m_open) mz_zip_reader_end(&m_zip);
+        if (m_open) {
+            mz_zip_reader_end(&m_zip);
+            g_liveHandles.fetch_sub(1, std::memory_order_relaxed);
+        }
     }
     ZipReader(const ZipReader&) = delete;
     ZipReader& operator=(const ZipReader&) = delete;
@@ -95,23 +112,153 @@ public:
     bool isOpen() const { return m_open; }
     mz_zip_archive* get() { return &m_zip; }
 
-    // Exact (case-sensitive, decoded-name) lookup. miniz's locate_file with
-    // flags 0 is case-insensitive and compares raw bytes.
-    int findEntry(const QString& innerPath) {
-        const mz_uint count = mz_zip_reader_get_num_files(&m_zip);
-        for (mz_uint i = 0; i < count; ++i) {
-            mz_zip_archive_file_stat stat;
-            if (!mz_zip_reader_file_stat(&m_zip, i, &stat)) continue;
-            if (decodeEntryName(rawEntryName(&m_zip, i), stat.m_bit_flag) == innerPath) {
-                return static_cast<int>(i);
-            }
-        }
-        return -1;
-    }
-
 private:
     mz_zip_archive m_zip{};
     bool m_open = false;
+};
+
+// One open archive plus a decoded-name -> entry index, built on first lookup.
+// The lookup is exact (case-sensitive, decoded name); miniz's locate_file with
+// flags 0 is case-insensitive and compares raw bytes.
+struct CachedArchive {
+    QString path;
+    qint64 size = -1;
+    qint64 mtimeMs = 0;
+    std::unique_ptr<ZipReader> reader;
+    QHash<QString, int> index;
+    bool indexed = false;
+
+    int findEntry(const QString& innerPath) {
+        if (!indexed) {
+            mz_zip_archive* zip = reader->get();
+            const mz_uint count = mz_zip_reader_get_num_files(zip);
+            index.reserve(static_cast<int>(count));
+            for (mz_uint i = 0; i < count; ++i) {
+                mz_zip_archive_file_stat stat;
+                if (!mz_zip_reader_file_stat(zip, i, &stat)) continue;
+                const QString name = decodeEntryName(rawEntryName(zip, i), stat.m_bit_flag);
+                if (!index.contains(name)) index.insert(name, static_cast<int>(i)); // first wins
+            }
+            indexed = true;
+        }
+        return index.value(innerPath, -1);
+    }
+};
+
+// Per-thread LRU of open archives. Thread-local, so miniz handles are never
+// shared between threads and need no locking; destroyed when the thread ends.
+class ArchiveHandleCache {
+public:
+    // Returns an open archive for zipPath matching its current size and mtime,
+    // or nullptr if it cannot be opened. Valid until the next call.
+    CachedArchive* acquire(const QString& zipPath) {
+        const QFileInfo info(zipPath);
+        if (!info.isFile()) {
+            // Gone: drop any handle so the deleted file's space is released.
+            m_entries.erase(std::remove_if(m_entries.begin(), m_entries.end(),
+                                           [&](const std::unique_ptr<CachedArchive>& e) {
+                                               return e->path == zipPath;
+                                           }),
+                            m_entries.end());
+            return nullptr;
+        }
+        const qint64 size = info.size();
+        const qint64 mtimeMs = info.lastModified().toMSecsSinceEpoch();
+        for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
+            if ((*it)->path != zipPath) continue;
+            if ((*it)->size == size && (*it)->mtimeMs == mtimeMs) {
+                std::rotate(m_entries.begin(), it, it + 1); // most recent first
+                return m_entries.front().get();
+            }
+            m_entries.erase(it); // archive changed: reopen
+            break;
+        }
+        auto entry = std::make_unique<CachedArchive>();
+        entry->path = zipPath;
+        entry->size = size;
+        entry->mtimeMs = mtimeMs;
+        entry->reader = std::make_unique<ZipReader>(zipPath);
+        if (!entry->reader->isOpen()) return nullptr;
+        m_entries.insert(m_entries.begin(), std::move(entry));
+        while (m_entries.size() > static_cast<size_t>(ZipUtils::ARCHIVE_HANDLES_PER_THREAD)) {
+            m_entries.pop_back();
+        }
+        return m_entries.front().get();
+    }
+    void clear() { m_entries.clear(); }
+
+private:
+    std::vector<std::unique_ptr<CachedArchive>> m_entries; // front: most recently used
+};
+
+ArchiveHandleCache& threadArchiveCache() {
+    thread_local ArchiveHandleCache cache;
+    return cache;
+}
+
+// Process-wide weighted semaphore over uncompressed bytes being decompressed.
+class DecompressionBudget {
+public:
+    static DecompressionBudget& instance() {
+        static DecompressionBudget budget;
+        return budget;
+    }
+    // Returns the weight actually taken (capped at the limit so an entry
+    // larger than the whole budget can still run, alone).
+    qint64 acquire(qint64 bytes) {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        const qint64 weight = qBound(qint64(0), bytes, m_limit);
+        m_cv.wait(lock, [&]() { return m_used == 0 || m_used + weight <= m_limit; });
+        m_used += weight;
+        m_peak = qMax(m_peak, m_used);
+        return weight;
+    }
+    void release(qint64 weight) {
+        {
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            m_used -= weight;
+        }
+        m_cv.notify_all();
+    }
+    void setLimit(qint64 bytes) {
+        {
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            m_limit = qMax(qint64(1), bytes);
+        }
+        m_cv.notify_all();
+    }
+    qint64 limit() const {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        return m_limit;
+    }
+    qint64 peak() const {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        return m_peak;
+    }
+    void resetPeak() {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_peak = m_used;
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::condition_variable m_cv;
+    qint64 m_limit = ZipUtils::DEFAULT_DECOMPRESSION_BUDGET;
+    qint64 m_used = 0;
+    qint64 m_peak = 0;
+};
+
+class BudgetGuard {
+public:
+    explicit BudgetGuard(qint64 bytes) : m_weight(DecompressionBudget::instance().acquire(bytes)) {}
+    ~BudgetGuard() { DecompressionBudget::instance().release(m_weight); }
+    BudgetGuard(const BudgetGuard&) = delete;
+    BudgetGuard& operator=(const BudgetGuard&) = delete;
+    BudgetGuard(BudgetGuard&&) = delete;
+    BudgetGuard& operator=(BudgetGuard&&) = delete;
+
+private:
+    qint64 m_weight;
 };
 
 QString safeFileName(const QString& innerPath) {
@@ -278,18 +425,19 @@ QByteArray ZipUtils::readZipEntryBytes(const QString& zipPath, const QString& in
         return QByteArray();
     }
 
-    ZipReader reader(zipPath);
-    if (!reader.isOpen()) {
+    CachedArchive* archive = threadArchiveCache().acquire(zipPath);
+    if (!archive) {
         return QByteArray();
     }
 
-    const int fileIdx = reader.findEntry(innerPath);
+    const int fileIdx = archive->findEntry(innerPath);
     if (fileIdx < 0) {
         return QByteArray();
     }
 
+    mz_zip_archive* zip = archive->reader->get();
     mz_zip_archive_file_stat stat;
-    if (!mz_zip_reader_file_stat(reader.get(), static_cast<mz_uint>(fileIdx), &stat)) {
+    if (!mz_zip_reader_file_stat(zip, static_cast<mz_uint>(fileIdx), &stat)) {
         return QByteArray();
     }
 
@@ -299,13 +447,43 @@ QByteArray ZipUtils::readZipEntryBytes(const QString& zipPath, const QString& in
     }
 
     // Decompress straight into the result: one allocation of the entry size
-    // instead of a miniz heap buffer plus a QByteArray copy.
+    // instead of a miniz heap buffer plus a QByteArray copy. The budget bounds
+    // how much all threads decompress at once.
+    const BudgetGuard budget(uncompressed);
     QByteArray bytes(static_cast<int>(uncompressed), Qt::Uninitialized);
-    if (!mz_zip_reader_extract_to_mem(reader.get(), static_cast<mz_uint>(fileIdx),
+    if (!mz_zip_reader_extract_to_mem(zip, static_cast<mz_uint>(fileIdx),
                                       bytes.data(), static_cast<size_t>(bytes.size()), 0)) {
         return QByteArray();
     }
     return bytes;
+}
+
+void ZipUtils::releaseThreadArchiveCache() {
+    threadArchiveCache().clear();
+}
+
+int ZipUtils::archiveOpenCount() {
+    return g_archiveOpens.load(std::memory_order_relaxed);
+}
+
+int ZipUtils::liveArchiveHandles() {
+    return g_liveHandles.load(std::memory_order_relaxed);
+}
+
+void ZipUtils::setDecompressionBudget(qint64 bytes) {
+    DecompressionBudget::instance().setLimit(bytes);
+}
+
+qint64 ZipUtils::decompressionBudget() {
+    return DecompressionBudget::instance().limit();
+}
+
+qint64 ZipUtils::decompressionPeak() {
+    return DecompressionBudget::instance().peak();
+}
+
+void ZipUtils::resetDecompressionPeak() {
+    DecompressionBudget::instance().resetPeak();
 }
 
 QString ZipUtils::extractedCacheDir() {
