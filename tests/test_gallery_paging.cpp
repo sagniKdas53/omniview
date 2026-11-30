@@ -29,8 +29,8 @@ ImageRecord recordFor(int i) {
     r.path = pathFor(i);
     r.filename = r.path.section(QLatin1Char('/'), -1);
     r.subfolder = QStringLiteral("sub%1").arg(i % 7);
-    r.fileSize = 1000 + (i * 7919) % 5000;
-    r.mtime = 1.0e9 + (i * 104729) % 100000;
+    r.fileSize = 1000 + (qint64(i) * 7919) % 5000;
+    r.mtime = 1.0e9 + static_cast<double>((qint64(i) * 104729) % 100000);
     return r;
 }
 
@@ -289,8 +289,6 @@ private slots:
         QCOMPARE(eager.rowCount(), 100000);
     }
 };
-
-Q_DECLARE_METATYPE(OmniView::GalleryQueryResult)
 
 OMNIVIEW_TEST_MAIN(GalleryPagingTest)
 #include "test_gallery_paging.moc"

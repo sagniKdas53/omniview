@@ -39,6 +39,9 @@ GalleryQuery::GalleryQuery(QString dbPath, QObject* parent)
     : QObject(parent)
     , m_dbPath(std::move(dbPath))
 {
+    // finished() carries the result by value, so queued connections and
+    // QSignalSpy need the type registered (Qt 5 does not do it implicitly).
+    qRegisterMetaType<GalleryQueryResult>("OmniView::GalleryQueryResult");
     m_pool.setMaxThreadCount(1);
     connect(this, &GalleryQuery::resultAvailable, this, &GalleryQuery::deliverResult,
             Qt::QueuedConnection);

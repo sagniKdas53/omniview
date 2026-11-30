@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QMetaType>
 #include <QObject>
 #include <QRunnable>
 #include <QString>
@@ -85,3 +86,5 @@ private:
 };
 
 } // namespace OmniView
+
+Q_DECLARE_METATYPE(OmniView::GalleryQueryResult)
