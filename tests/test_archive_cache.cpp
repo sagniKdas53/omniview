@@ -87,6 +87,7 @@ private slots:
         constexpr int kThreads = 4;
         std::atomic<int> mismatches{0};
         std::vector<std::thread> threads;
+        threads.reserve(kThreads);
         for (int t = 0; t < kThreads; ++t) {
             threads.emplace_back([&, t]() {
                 for (int i = t; i < 1000; i += kThreads) {
@@ -139,10 +140,10 @@ private slots:
 
     void budgetBoundsConcurrentDecompression() {
         QTemporaryDir tmp;
-        constexpr int kEntrySize = 1024 * 1024;
+        constexpr qint64 kEntrySize = 1024 * 1024;
         constexpr int kEntries = 8;
         QVector<QPair<QByteArray, QByteArray>> entries;
-        for (int i = 0; i < kEntries; ++i) entries.append({entryName(i), bigData(i, kEntrySize)});
+        for (int i = 0; i < kEntries; ++i) entries.append({entryName(i), bigData(i, static_cast<int>(kEntrySize))});
         const QString zip = tmp.filePath(QStringLiteral("big.zip"));
         QVERIFY(writeZip(zip, entries));
 
@@ -151,13 +152,14 @@ private slots:
         ZipUtils::resetDecompressionPeak();
         std::atomic<int> mismatches{0};
         std::vector<std::thread> threads;
+        threads.reserve(8);
         for (int t = 0; t < 8; ++t) {
             threads.emplace_back([&, t]() {
                 for (int round = 0; round < 3; ++round) {
                     for (int k = 0; k < kEntries; ++k) {
                         const int i = (k + t) % kEntries;
                         if (ZipUtils::readZipEntryBytes(zip, QString::fromLatin1(entryName(i)))
-                            != bigData(i, kEntrySize)) {
+                            != bigData(i, static_cast<int>(kEntrySize))) {
                             ++mismatches;
                         }
                     }

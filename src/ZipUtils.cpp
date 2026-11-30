@@ -85,8 +85,8 @@ bool exceedsSizeLimits(const mz_zip_archive_file_stat& stat) {
            && compressed * ZipUtils::MAX_COMPRESSION_RATIO < uncompressed;
 }
 
-std::atomic<int> g_archiveOpens{0};
-std::atomic<int> g_liveHandles{0};
+std::atomic<int> g_archiveOpens{0}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+std::atomic<int> g_liveHandles{0};  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 class ZipReader {
 public:
