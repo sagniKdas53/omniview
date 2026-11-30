@@ -2,14 +2,18 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
+#include "ColorUtils.h"
 #include "TestSupport.h"
 #include "ZipUtils.h"
 #include "miniz.h"
@@ -184,6 +188,60 @@ private slots:
         const QByteArray read = ZipUtils::readZipEntryBytes(zip, QStringLiteral("one.png"));
         ZipUtils::setDecompressionBudget(savedBudget);
         QCOMPARE(read, data);
+    }
+
+    // The budget must cover a buffer the caller still holds (e.g. while it is
+    // being decoded), not only the decompression itself.
+    void reservationHoldsBudgetUntilReleased() {
+        QTemporaryDir tmp;
+        constexpr int kEntrySize = 256 * 1024;
+        const QString zip = tmp.filePath(QStringLiteral("held.zip"));
+        QVERIFY(writeZip(zip, {{"a.png", bigData(1, kEntrySize)}, {"b.png", bigData(2, kEntrySize)}}));
+        const qint64 savedBudget = ZipUtils::decompressionBudget();
+        ZipUtils::setDecompressionBudget(kEntrySize);
+        QCOMPARE(ZipUtils::decompressionInUse(), qint64(0));
+
+        auto reservation = std::make_unique<DecompressionReservation>();
+        const QByteArray a = ZipUtils::readZipEntryBytes(zip, QStringLiteral("a.png"), reservation.get());
+        QCOMPARE(a, bigData(1, kEntrySize));
+        QCOMPARE(reservation->bytes(), qint64(kEntrySize));
+        QCOMPARE(ZipUtils::decompressionInUse(), qint64(kEntrySize));
+
+        std::atomic<bool> done{false};
+        QByteArray b;
+        std::thread other([&]() {
+            b = ZipUtils::readZipEntryBytes(zip, QStringLiteral("b.png"));
+            done = true;
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        const bool finishedWhileHeld = done.load();
+        reservation.reset();
+        other.join();
+        ZipUtils::setDecompressionBudget(savedBudget);
+        QVERIFY(!finishedWhileHeld);
+        QCOMPARE(b, bigData(2, kEntrySize));
+        QCOMPARE(ZipUtils::decompressionInUse(), qint64(0));
+    }
+
+    void readersReturnTheirReservations() {
+        QTemporaryDir tmp;
+        QImage img(32, 24, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        const QString png = tmp.filePath(QStringLiteral("p.png"));
+        QVERIFY(img.save(png));
+        QFile f(png);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString zip = tmp.filePath(QStringLiteral("img.zip"));
+        QVERIFY(writeZip(zip, {{"p.png", f.readAll()}}));
+        const QString composite = ZipUtils::makeZipPath(zip, QStringLiteral("p.png"));
+
+        QSize original;
+        QString error;
+        const QImage decoded = ColorUtils::loadImage(composite, QSize(100, 100), &original, &error);
+        QVERIFY2(!decoded.isNull(), qPrintable(error));
+        QCOMPARE(ZipUtils::decompressionInUse(), qint64(0));
+        QVERIFY(!ZipUtils::ensureExtracted(composite).isEmpty());
+        QCOMPARE(ZipUtils::decompressionInUse(), qint64(0));
     }
 };
 
