@@ -83,8 +83,8 @@ private slots:
             QCOMPARE(readFile(local), entryData(i));
         }
         QCOMPARE(FileActions::synchronousExtractionCount(), syncBefore);
-        QTRY_VERIFY(!progress.isEmpty());
-        QCOMPARE(progress.last().at(0).toInt(), 150);
+        // The last progress signal is queued: it may arrive after readyCount() says 150.
+        QTRY_VERIFY(!progress.isEmpty() && progress.last().at(0).toInt() == 150);
         QCOMPARE(progress.last().at(1).toInt(), 150);
     }
 
