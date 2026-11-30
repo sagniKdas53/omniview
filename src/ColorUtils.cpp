@@ -179,11 +179,14 @@ QImage ColorUtils::loadImage(const QString& sourcePath, const QSize& boundingBox
         return QImage();
     };
 
+    // Keeps an archive entry's buffer within the decompression budget until
+    // the decode below has finished with it (declared first, released last).
+    DecompressionReservation reservation;
     QBuffer buffer;
     QImageReader reader;
     QString zipPath, innerPath;
     if (ZipUtils::isZipPath(sourcePath, &zipPath, &innerPath)) {
-        const QByteArray bytes = ZipUtils::readZipEntryBytes(zipPath, innerPath);
+        const QByteArray bytes = ZipUtils::readZipEntryBytes(zipPath, innerPath, &reservation);
         if (bytes.isEmpty()) {
             return fail(QStringLiteral("Could not read archive entry"));
         }
