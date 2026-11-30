@@ -109,4 +109,25 @@ QVector<ImageRecord> FilterState::rankBySimilarity(const QVector<ImageRecord>& r
     return out;
 }
 
+QVector<ImageKey> FilterState::rankKeysBySimilarity(const QVector<ImageKey>& keys,
+                                                   const QString& dhash, int threshold) {
+    QVector<QPair<int, int>> scored; // (distance, index into keys)
+    for (int i = 0; i < keys.size(); ++i) {
+        const ImageKey& key = keys.at(i);
+        if (key.dhash.isEmpty()) continue;
+        const int dist = ColorUtils::hammingDistance(dhash, key.dhash);
+        if (dist <= threshold) {
+            scored.append(qMakePair(dist, i));
+        }
+    }
+    std::stable_sort(scored.begin(), scored.end(),
+                     [](const QPair<int, int>& a, const QPair<int, int>& b) { return a.first < b.first; });
+    QVector<ImageKey> out;
+    out.reserve(scored.size());
+    for (const auto& pair : scored) {
+        out.append(keys.at(pair.second));
+    }
+    return out;
+}
+
 } // namespace OmniView

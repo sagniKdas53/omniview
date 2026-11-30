@@ -175,11 +175,11 @@ QStringList GalleryView::getSelectedPaths() const {
     const GalleryModel* gModel = galleryModel();
     if (!gModel) return paths;
 
+    // By path only: never loads record pages (Select All over 100k rows).
     for (int r : getSelectedRows()) {
-        if (const auto* it = gModel->getItem(r)) {
-            if (!it->path.isEmpty()) {
-                paths.append(it->path);
-            }
+        const QString path = gModel->pathAt(r);
+        if (!path.isEmpty()) {
+            paths.append(path);
         }
     }
     return paths;

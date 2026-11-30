@@ -63,6 +63,7 @@ add_library(omniview_core STATIC
     src/FilterState.cpp     src/FilterState.h
     src/LibraryWatcher.cpp  src/LibraryWatcher.h
     src/GalleryModel.cpp    src/GalleryModel.h
+    src/GalleryQuery.cpp    src/GalleryQuery.h
     src/GalleryDelegate.cpp src/GalleryDelegate.h
     src/GalleryView.cpp     src/GalleryView.h
     src/ImageDecoder.cpp    src/ImageDecoder.h
@@ -102,6 +103,10 @@ function(omniview_add_test name source)
     add_executable(${name} ${source} tests/TestSupport.h)
     target_link_libraries(${name} PRIVATE omniview_core Qt${QT_VERSION_MAJOR}::Test)
     omniview_enable_warnings(${name})
+    if(OMNIVIEW_SANITIZE)
+        # Lets timing assertions allow for the sanitizers' slowdown.
+        target_compile_definitions(${name} PRIVATE OMNIVIEW_SANITIZED)
+    endif()
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "${OMNIVIEW_TEST_ENV}" TIMEOUT 300)
 endfunction()
@@ -120,6 +125,7 @@ omniview_add_test(ui_tests                  tests/test_ui.cpp)
 omniview_add_test(viewer_tests              tests/test_viewer.cpp)
 omniview_add_test(archive_cache_tests       tests/test_archive_cache.cpp)
 omniview_add_test(prefetch_tests            tests/test_prefetch.cpp)
+omniview_add_test(gallery_paging_tests      tests/test_gallery_paging.cpp)
 # The viewer's HiDPI rendering, at a device pixel ratio of 2.
 add_test(NAME ui_tests_hidpi COMMAND ui_tests viewerBackingStoreIsBounded)
 set_tests_properties(ui_tests_hidpi PROPERTIES

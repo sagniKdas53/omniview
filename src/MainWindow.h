@@ -22,6 +22,7 @@
 #include "GalleryView.h"
 #include "ViewerWindow.h"
 #include "ArchivePrefetcher.h"
+#include "GalleryQuery.h"
 
 namespace OmniView {
 
@@ -32,6 +33,8 @@ public:
     ~MainWindow() override;
 
     Q_DISABLE_COPY_MOVE(MainWindow)
+    // True while a gallery refresh is still being queried off the GUI thread.
+    bool isGalleryRefreshPending() const { return m_query.isPending(); }
 
     // For tests and scripting.
     QString currentRootDir() const { return m_currentRootDir; }
@@ -80,12 +83,14 @@ private:
     bool refreshFolderList();
     void setSelectModeButtonStyle(int count);
     void updateBatchDragLabel();
+    void onGalleryQueryFinished(const GalleryQueryResult& result);
 
     QString m_currentRootDir;
     Database m_db;
     QString m_dbError;
     ThumbnailManager m_thumbMgr;
     ArchivePrefetcher m_prefetcher;
+    GalleryQuery m_query;
     QPointer<Scanner> m_scanner;
     bool m_scanInProgress = false;
     bool m_rescanPending = false;

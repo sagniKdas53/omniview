@@ -6,6 +6,7 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QVector>
+#include <QHash>
 #include "Database.h"
 #include "ImageDecoder.h"
 
@@ -40,7 +41,14 @@ class ViewerWindow : public QMainWindow {
 public:
     explicit ViewerWindow(QWidget* parent = nullptr);
 
+    using RecordLookup = std::function<ImageRecord(const QString& path)>;
+
+    // Shows items[index]; the viewer keeps its own copy of the list.
     void showImage(const QVector<ImageRecord>& items, int index);
+    // Same, for a list of paths whose records are looked up only when shown
+    // (the gallery passes its row order; copying it is O(1)).
+    void showPaths(QVector<QString> paths, RecordLookup lookup, int index);
+    int itemCount() const { return static_cast<int>(m_paths.size()); }
     int currentIndex() const { return m_currentIndex; }
     double zoomFactor() const { return m_zoomFactor; }
     bool fitMode() const { return m_fitMode; }
@@ -92,6 +100,8 @@ private slots:
     void showInFolder();
 
 private:
+    void showList(QVector<QString> paths, RecordLookup lookup, int index);
+    ImageRecord recordAt(int index) const;
     void loadCurrentImage();
     void applyDecoded(const DecodedImage& decoded);
     void onDecoded(const DecodedImage& decoded);
@@ -101,7 +111,9 @@ private:
     void applyTheme();
     void zoomBy(double factor);
 
-    QVector<ImageRecord> m_items;
+    QVector<QString> m_paths;
+    RecordLookup m_lookup;
+    mutable QHash<QString, ImageRecord> m_records;   // looked up so far (plus favourite changes)
     int m_currentIndex = 0;
     double m_zoomFactor = 1.0;
     bool m_fitMode = true;

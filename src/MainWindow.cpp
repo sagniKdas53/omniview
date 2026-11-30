@@ -18,6 +18,7 @@ MainWindow::MainWindow(const QString& initialDir, QWidget* parent)
     : QMainWindow(parent)
     , m_currentRootDir(QDir(initialDir.isEmpty() ? Config::defaultRootDir() : initialDir).absolutePath())
     , m_thumbMgr(m_db.dbPath())
+    , m_query(m_db.dbPath())
 {
     Config::ensureDirectories();
     if (!m_db.initSchema()) {
@@ -46,6 +47,7 @@ MainWindow::MainWindow(const QString& initialDir, QWidget* parent)
 
     // Thumbnail generation signals
     connect(&m_thumbMgr, &ThumbnailManager::thumbnailReady, this, &MainWindow::onThumbnailReady);
+    connect(&m_query, &GalleryQuery::finished, this, &MainWindow::onGalleryQueryFinished);
     connect(&m_prefetcher, &ArchivePrefetcher::progressChanged, this,
             [this](int, int) { updateBatchDragLabel(); });
 
@@ -90,6 +92,7 @@ void MainWindow::setupUi() {
     galleryLayout->setSpacing(6);
 
     m_model = new GalleryModel(this);
+    m_model->setPageLoader([this](const QStringList& paths) { return m_db.queryImagesByPaths(paths); });
     m_delegate = new GalleryDelegate(&m_thumbMgr, this);
     m_delegate->setCardSize(Config::DEFAULT_GRID_SIZE);
 
@@ -861,13 +864,17 @@ bool MainWindow::refreshFolderList() {
 }
 
 void MainWindow::refreshGallery() {
-    QVector<ImageRecord> items = m_db.queryImages(m_filter.toQueryFilter(m_currentRootDir));
+    // Off the GUI thread; only the newest request's result is applied.
+    m_query.request(m_filter.toQueryFilter(m_currentRootDir),
+                    m_filter.hasSimilarityTarget() ? m_filter.similarityHash() : QString());
+}
 
+void MainWindow::onGalleryQueryFinished(const GalleryQueryResult& result) {
+    const int count = static_cast<int>(result.paths.size());
     if (m_filter.hasSimilarityTarget()) {
-        items = FilterState::rankBySimilarity(items, m_filter.similarityHash());
         if (m_lblSimilarity) {
             m_lblSimilarity->setText(QStringLiteral("✨ Showing %1 visually similar images to '%2'")
-                .arg(QString::number(items.size()), m_filter.similarityName()));
+                .arg(QString::number(count), m_filter.similarityName()));
         }
         if (m_similarityBanner) {
             m_similarityBanner->setVisible(true);
@@ -876,7 +883,9 @@ void MainWindow::refreshGallery() {
         m_similarityBanner->setVisible(false);
     }
 
-    m_model->setItems(std::move(items));
+    // O(1): the row order and index were built on the worker; records load
+    // in pages as rows become visible.
+    m_model->setRows(result.paths, result.rowOfPath);
     m_view->viewport()->update();
 }
 
@@ -1028,7 +1037,16 @@ void MainWindow::onOpenViewer(const ImageRecord& item, int /*row*/) {
     // up-to-date records (favourite state included).
     const int row = m_model->rowForPath(item.path);
     if (row < 0) return;
-    m_viewerWindow->showImage(m_model->items(), row);
+    // The viewer keeps the current row order (an O(1) copy) and looks records
+    // up as it shows them, from the model's pages or the database.
+    m_viewerWindow->showPaths(m_model->paths(), [this](const QString& path) {
+        const int r = m_model->rowForPath(path);
+        if (const ImageRecord* rec = r >= 0 ? m_model->getItem(r) : nullptr) {
+            if (rec->path == path) return *rec;
+        }
+        const QVector<ImageRecord> found = m_db.queryImagesByPaths({path});
+        return found.isEmpty() ? ImageRecord() : found.first();
+    }, row);
 }
 
 void MainWindow::onFavoriteToggled(int /*row*/, const QString& path) {

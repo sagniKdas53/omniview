@@ -290,12 +290,45 @@ void ViewerWindow::applyTheme() {
 }
 
 void ViewerWindow::showImage(const QVector<ImageRecord>& items, int index) {
+    QVector<QString> paths;
+    QHash<QString, ImageRecord> records;
+    paths.reserve(items.size());
+    for (const ImageRecord& r : items) {
+        paths.append(r.path);
+        records.insert(r.path, r);
+    }
+    m_records = std::move(records);
+    showList(std::move(paths), RecordLookup(), index);
+}
+
+void ViewerWindow::showPaths(QVector<QString> paths, RecordLookup lookup, int index) {
+    m_records.clear();
+    showList(std::move(paths), std::move(lookup), index);
+}
+
+ImageRecord ViewerWindow::recordAt(int index) const {
+    if (index < 0 || index >= m_paths.size()) return ImageRecord();
+    const QString& path = m_paths.at(index);
+    auto it = m_records.constFind(path);
+    if (it != m_records.constEnd()) return *it;
+    ImageRecord record;
+    if (m_lookup) record = m_lookup(path);
+    if (record.path.isEmpty()) {
+        record.path = path;
+        record.filename = path.section(QLatin1Char('/'), -1);
+    }
+    m_records.insert(path, record);
+    return record;
+}
+
+void ViewerWindow::showList(QVector<QString> paths, RecordLookup lookup, int index) {
     // A new list may hold changed files under the same paths: start clean,
     // and ignore decodes still in flight for the old list.
     m_decodeCache.clear();
     ++m_listGeneration;
-    m_items = items;
-    m_currentIndex = m_items.isEmpty() ? -1 : qBound(0, index, static_cast<int>(m_items.size()) - 1);
+    m_paths = std::move(paths);
+    m_lookup = std::move(lookup);
+    m_currentIndex = m_paths.isEmpty() ? -1 : qBound(0, index, static_cast<int>(m_paths.size()) - 1);
     m_fitMode = true;
     loadCurrentImage();
 
@@ -316,12 +349,12 @@ void ViewerWindow::loadCurrentImage() {
     m_loadError.clear();
     m_loading = false;
     m_wheelAccumulator = 0;
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) {
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) {
         m_dragBtn->setFilePath(QString());
         m_decoder->cancelPending();
         return;
     }
-    const ImageRecord& item = m_items.at(m_currentIndex);
+    const ImageRecord item = recordAt(m_currentIndex);
     m_dragBtn->setFilePath(item.path);
     if (auto* prefetcher = ArchivePrefetcher::instance()) {
         prefetcher->setWanted(ArchivePrefetcher::Source::Viewer, {item.path});
@@ -346,10 +379,10 @@ void ViewerWindow::loadCurrentImage() {
 QStringList ViewerWindow::neighbourhoodPaths() const {
     // Current first, then the next and previous items for prefetch.
     QStringList paths;
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return paths;
-    paths << m_items.at(m_currentIndex).path;
-    if (m_currentIndex + 1 < m_items.size()) paths << m_items.at(m_currentIndex + 1).path;
-    if (m_currentIndex > 0) paths << m_items.at(m_currentIndex - 1).path;
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return paths;
+    paths << m_paths.at(m_currentIndex);
+    if (m_currentIndex + 1 < m_paths.size()) paths << m_paths.at(m_currentIndex + 1);
+    if (m_currentIndex > 0) paths << m_paths.at(m_currentIndex - 1);
     return paths;
 }
 
@@ -381,15 +414,15 @@ void ViewerWindow::onDecoded(const DecodedImage& decoded) {
     if (decoded.generation != m_listGeneration) return;
     if (!neighbourhoodPaths().contains(decoded.path)) return;
     m_decodeCache.insert(decoded);
-    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_items.size()
-        && m_items.at(m_currentIndex).path == decoded.path) {
+    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_paths.size()
+        && m_paths.at(m_currentIndex) == decoded.path) {
         applyDecoded(decoded);
         updateDisplay();
     }
 }
 
 void ViewerWindow::updateDisplay() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) {
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) {
         m_imageLabel->clear();
         m_imageLabel->setFixedSize(1, 1);
         m_infoLabel->clear();
@@ -397,23 +430,23 @@ void ViewerWindow::updateDisplay() {
         return;
     }
 
-    const ImageRecord& item = m_items.at(m_currentIndex);
+    const ImageRecord item = recordAt(m_currentIndex);
     m_btnFav->setText(item.isFavorite ? QStringLiteral("★ Favorited") : QStringLiteral("⭐ Favorite"));
     setWindowTitle(QStringLiteral("%1 — OmniView Viewer (%2 / %3)")
-        .arg(item.filename, QString::number(m_currentIndex + 1), QString::number(m_items.size())));
+        .arg(item.filename, QString::number(m_currentIndex + 1), QString::number(m_paths.size())));
 
     if (m_currentImage.isNull() && m_loading) {
         m_imageLabel->setFixedSize(m_scrollArea->viewport()->size());
         m_imageLabel->setText(QStringLiteral("Loading…"));
         m_infoLabel->setText(QStringLiteral("%1 / %2 — loading…")
-            .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size())));
+            .arg(QString::number(m_currentIndex + 1), QString::number(m_paths.size())));
         return;
     }
     if (m_currentImage.isNull()) {
         m_imageLabel->setFixedSize(m_scrollArea->viewport()->size());
         m_imageLabel->setText(QStringLiteral("⚠ %1").arg(m_loadError));
         m_infoLabel->setText(QStringLiteral("%1 / %2 — cannot display: %3")
-            .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size()), m_loadError));
+            .arg(QString::number(m_currentIndex + 1), QString::number(m_paths.size()), m_loadError));
         return;
     }
 
@@ -462,7 +495,7 @@ void ViewerWindow::updateDisplay() {
     const double mb = static_cast<double>(item.fileSize) / (1024.0 * 1024.0);
     const double shownZoom = static_cast<double>(targetSize.width()) / origSize.width();
     m_infoLabel->setText(QStringLiteral("%1 / %2 — %3×%4 (%5 MB, %6%)%7")
-        .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size()),
+        .arg(QString::number(m_currentIndex + 1), QString::number(m_paths.size()),
              QString::number(origSize.width()), QString::number(origSize.height()),
              QString::number(mb, 'f', 1), QString::number(qRound(shownZoom * 100.0)),
              m_loading ? QStringLiteral(" — loading…") : QString()));
@@ -504,7 +537,7 @@ void ViewerWindow::showPrevious() {
 }
 
 void ViewerWindow::showNext() {
-    if (m_currentIndex + 1 < m_items.size()) {
+    if (m_currentIndex + 1 < m_paths.size()) {
         ++m_currentIndex;
         m_fitMode = true;
         loadCurrentImage();
@@ -513,19 +546,19 @@ void ViewerWindow::showNext() {
 }
 
 void ViewerWindow::copyFile() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    FileActions::copyFilesToClipboard({m_items.at(m_currentIndex).path});
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    FileActions::copyFilesToClipboard({m_paths.at(m_currentIndex)});
 }
 
 void ViewerWindow::copyPath() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    QApplication::clipboard()->setText(m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    QApplication::clipboard()->setText(m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::copyImage() {
-    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_items.size()) {
+    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_paths.size()) {
         // Never copy the scaled-up preview: decode the real image now.
-        const QImage full = ColorUtils::loadImage(m_items.at(m_currentIndex).path,
+        const QImage full = ColorUtils::loadImage(m_paths.at(m_currentIndex),
                                                   QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION));
         if (!full.isNull()) QApplication::clipboard()->setImage(full);
         return;
@@ -535,27 +568,26 @@ void ViewerWindow::copyImage() {
 }
 
 void ViewerWindow::openDefaultViewer() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    FileActions::openWithDefaultApp(m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    FileActions::openWithDefaultApp(m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::toggleFavorite() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    emit favoriteToggled(m_currentIndex, m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    emit favoriteToggled(m_currentIndex, m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::setFavoriteState(const QString& path, bool favorite) {
-    for (auto& item : m_items) {
-        if (item.path == path) item.isFavorite = favorite;
-    }
-    if (m_currentIndex >= 0 && m_currentIndex < m_items.size() && m_items.at(m_currentIndex).path == path) {
+    auto it = m_records.find(path);
+    if (it != m_records.end()) it->isFavorite = favorite;
+    if (m_currentIndex >= 0 && m_currentIndex < m_paths.size() && m_paths.at(m_currentIndex) == path) {
         m_btnFav->setText(favorite ? QStringLiteral("★ Favorited") : QStringLiteral("⭐ Favorite"));
     }
 }
 
 void ViewerWindow::showInFolder() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    FileActions::revealInFileManager(m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    FileActions::revealInFileManager(m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::keyPressEvent(QKeyEvent* event) {
@@ -648,7 +680,9 @@ void ViewerWindow::hideEvent(QHideEvent* event) {
         m_currentImage = QImage();
         m_imageLabel->clear();
         m_currentIndex = -1;
-        m_items.clear();
+        m_paths.clear();
+        m_records.clear();
+        m_lookup = RecordLookup();
     }
 }
 
