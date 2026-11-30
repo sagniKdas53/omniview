@@ -1,5 +1,6 @@
 // Background zip extraction for drags (REVIEW M38).
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -131,6 +132,24 @@ private slots:
         const QStringList local = FileActions::resolveLocalFiles(paths);
         QCOMPARE(local.size(), 3);
         QCOMPARE(readFile(local.first()), entryData(0, "second-version"));
+    }
+
+    void evictedExtractionIsPreparedAgain() {
+        QTemporaryDir tmp;
+        const QStringList paths = makeArchive(tmp.filePath(QStringLiteral("evict.zip")), 2);
+        ArchivePrefetcher prefetcher;
+        prefetcher.setWanted(ArchivePrefetcher::Source::Selection, paths);
+        QTRY_COMPARE(prefetcher.readyCount(paths), 2);
+        const QString local = prefetcher.readyPath(paths.first());
+        QVERIFY(QFile::remove(local));                // cache cleaned behind our back
+        QVERIFY(prefetcher.readyPath(paths.first()).isEmpty());
+
+        // The entry must be extracted again, not waited on until the timeout.
+        QElapsedTimer timer;
+        timer.start();
+        QVERIFY(prefetcher.waitUntilReady(paths, 5000));
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(readFile(prefetcher.readyPath(paths.first())), entryData(0));
     }
 
     void plainFilesAreIgnoredAndFallbackStillWorks() {
