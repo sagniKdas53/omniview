@@ -24,3 +24,11 @@ called_from_lib:libQt6Test.so.6
 # too, which leaves no Qt frame in that stack.
 mutex:QSqlDatabase
 mutex:OmniView::Database::closeConnection
+
+# glibc, also uninstrumented: miniz converts every entry's DOS time with
+# mktime(), and with TZ unset glibc's tzset_internal() frees and re-strdups its
+# copy of the zone name on each call. It does that under glibc's internal
+# tzset_lock, which TSan cannot see, so two threads reading archive entries at
+# once (thumbnail workers, the pre-extraction thread) are reported as racing on
+# that string. Only stacks with a tzset_internal frame are silenced.
+race:tzset_internal
