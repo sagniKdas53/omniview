@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <utility>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -235,6 +236,10 @@ public:
         const std::lock_guard<std::mutex> lock(m_mutex);
         return m_peak;
     }
+    qint64 used() const {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        return m_used;
+    }
     void resetPeak() {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_peak = m_used;
@@ -248,18 +253,6 @@ private:
     qint64 m_peak = 0;
 };
 
-class BudgetGuard {
-public:
-    explicit BudgetGuard(qint64 bytes) : m_weight(DecompressionBudget::instance().acquire(bytes)) {}
-    ~BudgetGuard() { DecompressionBudget::instance().release(m_weight); }
-    BudgetGuard(const BudgetGuard&) = delete;
-    BudgetGuard& operator=(const BudgetGuard&) = delete;
-    BudgetGuard(BudgetGuard&&) = delete;
-    BudgetGuard& operator=(BudgetGuard&&) = delete;
-
-private:
-    qint64 m_weight;
-};
 
 QString safeFileName(const QString& innerPath) {
     QString normalized = innerPath;
@@ -420,7 +413,13 @@ QVector<ZipImageEntry> ZipUtils::listZipImages(const QString& zipPath, bool* ok)
     return results;
 }
 
-QByteArray ZipUtils::readZipEntryBytes(const QString& zipPath, const QString& innerPath) {
+void DecompressionReservation::release() {
+    if (m_weight > 0) DecompressionBudget::instance().release(m_weight);
+    m_weight = 0;
+}
+
+QByteArray ZipUtils::readZipEntryBytes(const QString& zipPath, const QString& innerPath,
+                                       DecompressionReservation* reservation) {
     if (!isSafeInnerPath(innerPath)) {
         return QByteArray();
     }
@@ -448,13 +447,15 @@ QByteArray ZipUtils::readZipEntryBytes(const QString& zipPath, const QString& in
 
     // Decompress straight into the result: one allocation of the entry size
     // instead of a miniz heap buffer plus a QByteArray copy. The budget bounds
-    // how much all threads decompress at once.
-    const BudgetGuard budget(uncompressed);
+    // how much all threads decompress at once; with a reservation it also
+    // covers the buffer while the caller still uses it.
+    DecompressionReservation budget(DecompressionBudget::instance().acquire(uncompressed));
     QByteArray bytes(static_cast<int>(uncompressed), Qt::Uninitialized);
     if (!mz_zip_reader_extract_to_mem(zip, static_cast<mz_uint>(fileIdx),
                                       bytes.data(), static_cast<size_t>(bytes.size()), 0)) {
         return QByteArray();
     }
+    if (reservation) *reservation = std::move(budget);
     return bytes;
 }
 
@@ -480,6 +481,10 @@ qint64 ZipUtils::decompressionBudget() {
 
 qint64 ZipUtils::decompressionPeak() {
     return DecompressionBudget::instance().peak();
+}
+
+qint64 ZipUtils::decompressionInUse() {
+    return DecompressionBudget::instance().used();
 }
 
 void ZipUtils::resetDecompressionPeak() {
@@ -518,7 +523,9 @@ QString ZipUtils::ensureExtracted(const QString& zipCompositePath) {
         return targetFile;
     }
 
-    const QByteArray bytes = readZipEntryBytes(zipPath, innerPath);
+    // The buffer stays within the decompression budget until it is written.
+    DecompressionReservation reservation;
+    const QByteArray bytes = readZipEntryBytes(zipPath, innerPath, &reservation);
     if (bytes.isEmpty() || !QDir().mkpath(targetDir)) {
         return QString();
     }
