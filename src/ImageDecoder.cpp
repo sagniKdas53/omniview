@@ -15,10 +15,12 @@ ImageDecodeTask::ImageDecodeTask(ImageDecoder* decoder)
 void ImageDecodeTask::run() {
     ImageDecoder* const decoder = m_decoder.load(std::memory_order_acquire);
     QString path;
+    quint64 generation = 0;
     ImageDecoder::DecodeFunction decode;
-    while (decoder->takeJob(&path, &decode)) {
+    while (decoder->takeJob(&path, &generation, &decode)) {
         DecodedImage result;
         result.path = path;
+        result.generation = generation;
         result.image = decode(path, decoder->m_boundingBox, &result.originalSize, &result.error);
         if (result.image.isNull() && result.error.isEmpty()) {
             result.error = QStringLiteral("Could not load image");
@@ -47,12 +49,14 @@ ImageDecoder::~ImageDecoder() {
     const std::lock_guard<std::mutex> lock(m_mutex);
 }
 
-void ImageDecoder::setWanted(const QStringList& paths) {
+void ImageDecoder::setWanted(const QStringList& paths, quint64 generation) {
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_queue.clear();
+        m_generation = generation;
         for (const QString& path : paths) {
-            if (!path.isEmpty() && !m_running.contains(path) && !m_queue.contains(path)) {
+            if (!path.isEmpty() && !m_running.contains(qMakePair(path, generation))
+                && !m_queue.contains(path)) {
                 m_queue.append(path);
             }
         }
@@ -67,7 +71,11 @@ void ImageDecoder::cancelPending() {
 
 bool ImageDecoder::isBusyWith(const QString& path) const {
     const std::lock_guard<std::mutex> lock(m_mutex);
-    return m_running.contains(path) || m_queue.contains(path);
+    if (m_queue.contains(path)) return true;
+    for (const auto& running : m_running) {
+        if (running.first == path) return true;
+    }
+    return false;
 }
 
 void ImageDecoder::setDecodeFunction(DecodeFunction fn) {
@@ -79,8 +87,8 @@ void ImageDecoder::startTasks() {
     int toStart = 0;
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
-        const int wanted = qMin(MAX_THREADS, static_cast<int>(m_queue.size()));
-        toStart = qMax(0, wanted - m_activeTasks);
+        // Running tasks are busy with a job: fill the free slots.
+        toStart = qMax(0, qMin(static_cast<int>(m_queue.size()), MAX_THREADS - m_activeTasks));
         m_activeTasks += toStart;
     }
     for (int i = 0; i < toStart; ++i) {
@@ -88,22 +96,23 @@ void ImageDecoder::startTasks() {
     }
 }
 
-bool ImageDecoder::takeJob(QString* path, DecodeFunction* fn) {
+bool ImageDecoder::takeJob(QString* path, quint64* generation, DecodeFunction* fn) {
     const std::lock_guard<std::mutex> lock(m_mutex);
     if (m_queue.isEmpty()) {
         --m_activeTasks;
         return false;
     }
     *path = m_queue.takeFirst();
+    *generation = m_generation;
     *fn = m_decode;
-    m_running.insert(*path);
+    m_running.insert(qMakePair(*path, *generation));
     return true;
 }
 
 void ImageDecoder::finishJob(const DecodedImage& result) {
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
-        m_running.remove(result.path);
+        m_running.remove(qMakePair(result.path, result.generation));
         m_results.enqueue(result);
     }
     emit resultAvailable(QPrivateSignal());
@@ -149,6 +158,15 @@ void DecodedImageCache::insert(DecodedImage image) {
     m_bytes += image.cost();
     m_entries.prepend(std::move(image));
     evict();
+}
+
+void DecodedImageCache::retainOnly(const QStringList& paths) {
+    for (int i = static_cast<int>(m_entries.size()) - 1; i >= 0; --i) {
+        if (!paths.contains(m_entries.at(i).path)) {
+            m_bytes -= m_entries.at(i).cost();
+            m_entries.removeAt(i);
+        }
+    }
 }
 
 void DecodedImageCache::clear() {

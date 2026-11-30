@@ -3,6 +3,7 @@
 #include <QImage>
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QQueue>
 #include <QRunnable>
 #include <QSet>
@@ -23,6 +24,7 @@ struct DecodedImage {
     QImage image;          // null when the decode failed
     QSize originalSize;    // orientation-corrected size of the source
     QString error;
+    quint64 generation = 0; // the setWanted() generation that requested it
 
     qint64 cost() const { return image.isNull() ? 0 : static_cast<qint64>(image.sizeInBytes()); }
 };
@@ -59,9 +61,12 @@ public:
 
     Q_DISABLE_COPY_MOVE(ImageDecoder)
 
-    // Replaces the queue with paths, most wanted first. A path that is already
-    // being decoded is not queued again; its result still arrives.
-    void setWanted(const QStringList& paths);
+    // Replaces the queue with paths, most wanted first, for generation (the
+    // caller's list version; results carry it back). A path already being
+    // decoded for the same generation is not queued again; its result still
+    // arrives. One running for an older generation is decoded again, since
+    // the file may have changed.
+    void setWanted(const QStringList& paths, quint64 generation = 0);
     // Drops every queued request. Running decodes finish and still report.
     void cancelPending();
     // True while a request for path is queued or running.
@@ -77,7 +82,7 @@ signals:
 
 private:
     friend class ImageDecodeTask;
-    bool takeJob(QString* path, DecodeFunction* fn);
+    bool takeJob(QString* path, quint64* generation, DecodeFunction* fn);
     void finishJob(const DecodedImage& result);
     void taskExiting();
     void startTasks();
@@ -89,7 +94,8 @@ private:
     // Guarded by m_mutex. std::mutex so TSan sees the locking on Qt 5 too.
     mutable std::mutex m_mutex;
     QStringList m_queue;
-    QSet<QString> m_running;
+    QSet<QPair<QString, quint64>> m_running; // (path, generation)
+    quint64 m_generation = 0;                 // of everything in m_queue
     QQueue<DecodedImage> m_results;
     DecodeFunction m_decode;
     int m_activeTasks = 0;
@@ -107,6 +113,8 @@ public:
     const DecodedImage* find(const QString& path);
     bool contains(const QString& path) const;
     void insert(DecodedImage image);
+    // Drops every entry whose path is not in paths.
+    void retainOnly(const QStringList& paths);
     void clear();
 
     int count() const { return static_cast<int>(m_entries.size()); }
