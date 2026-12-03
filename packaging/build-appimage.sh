@@ -14,7 +14,7 @@ build_dir=$(realpath "$1")
 output=$(realpath -m "$2")
 tools_dir=$(realpath -m "${3:-appimage-tools}")
 
-mkdir -p "$tools_dir"
+mkdir -p "$tools_dir" "$(dirname "$output")"
 base=https://github.com/linuxdeploy
 for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do
     file="$tools_dir/$tool-x86_64.AppImage"
