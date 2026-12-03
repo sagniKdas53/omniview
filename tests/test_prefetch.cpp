@@ -152,6 +152,22 @@ private slots:
         QCOMPARE(readFile(prefetcher.readyPath(paths.first())), entryData(0));
     }
 
+    // Entries already in the on-disk extraction cache (e.g. from an earlier
+    // session) are used directly, without queueing behind background work.
+    void warmCacheEntriesDoNotWaitForThePrefetcher() {
+        QTemporaryDir tmp;
+        const QStringList paths = makeArchive(tmp.filePath(QStringLiteral("warm.zip")), 5);
+        QStringList expected;
+        for (const QString& p : paths) expected << ZipUtils::ensureExtracted(p);
+        ArchivePrefetcher prefetcher;              // knows nothing about them
+        const int syncBefore = FileActions::synchronousExtractionCount();
+        const QStringList local = FileActions::resolveLocalFiles(paths);
+        QCOMPARE(local, expected);
+        QCOMPARE(FileActions::synchronousExtractionCount(), syncBefore);
+        QCOMPARE(prefetcher.readyCount(paths), 0); // nothing was queued for them
+        QCOMPARE(prefetcher.pendingCount(), 0);
+    }
+
     void plainFilesAreIgnoredAndFallbackStillWorks() {
         QTemporaryDir tmp;
         const QString plain = tmp.filePath(QStringLiteral("plain.png"));

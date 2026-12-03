@@ -495,29 +495,44 @@ QString ZipUtils::extractedCacheDir() {
     return Config::cacheDir() + QStringLiteral("/extracted");
 }
 
+namespace {
+// Where ensureExtracted keeps an entry: keyed by the archive's size and mtime
+// so a replaced archive never serves the previous version's bytes. Empty if
+// the archive is missing.
+QString extractionTarget(const QString& zipCompositePath, const QString& zipPath,
+                         const QString& innerPath, QString* targetDir) {
+    const QFileInfo zipInfo(zipPath);
+    if (!zipInfo.isFile()) return QString();
+    const QByteArray keySource = zipCompositePath.toUtf8() + '\n'
+        + QByteArray::number(zipInfo.size()) + '\n'
+        + QByteArray::number(zipInfo.lastModified().toMSecsSinceEpoch());
+    const QString key = QString::fromLatin1(
+        QCryptographicHash::hash(keySource, QCryptographicHash::Sha256).toHex().left(24));
+    // Keep the entry's own file name so drag targets (chat apps, file
+    // managers) see "page_001.png", not a hash.
+    *targetDir = ZipUtils::extractedCacheDir() + QLatin1Char('/') + key;
+    return *targetDir + QLatin1Char('/') + safeFileName(innerPath);
+}
+} // namespace
+
+QString ZipUtils::cachedExtraction(const QString& zipCompositePath) {
+    QString zipPath, innerPath, targetDir;
+    if (!isZipPath(zipCompositePath, &zipPath, &innerPath)) return QString();
+    const QString targetFile = extractionTarget(zipCompositePath, zipPath, innerPath, &targetDir);
+    return !targetFile.isEmpty() && QFileInfo(targetFile).isFile() ? targetFile : QString();
+}
+
 QString ZipUtils::ensureExtracted(const QString& zipCompositePath) {
     QString zipPath, innerPath;
     if (!isZipPath(zipCompositePath, &zipPath, &innerPath)) {
         return zipCompositePath;
     }
 
-    const QFileInfo zipInfo(zipPath);
-    if (!zipInfo.isFile()) {
+    QString targetDir;
+    const QString targetFile = extractionTarget(zipCompositePath, zipPath, innerPath, &targetDir);
+    if (targetFile.isEmpty()) {
         return QString();
     }
-
-    // The key covers the archive's size and mtime so a replaced archive never
-    // serves the previous version's bytes.
-    const QByteArray keySource = zipCompositePath.toUtf8() + '\n'
-        + QByteArray::number(zipInfo.size()) + '\n'
-        + QByteArray::number(zipInfo.lastModified().toMSecsSinceEpoch());
-    const QString key = QString::fromLatin1(
-        QCryptographicHash::hash(keySource, QCryptographicHash::Sha256).toHex().left(24));
-
-    // Keep the entry's own file name so drag targets (chat apps, file
-    // managers) see "page_001.png", not a hash.
-    const QString targetDir = extractedCacheDir() + QLatin1Char('/') + key;
-    QString targetFile = targetDir + QLatin1Char('/') + safeFileName(innerPath);
 
     if (QFileInfo(targetFile).isFile()) {
         return targetFile;

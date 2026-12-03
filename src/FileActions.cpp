@@ -28,13 +28,32 @@ int synchronousExtractionCount() {
 
 QStringList resolveLocalFiles(const QStringList& paths) {
     ArchivePrefetcher* prefetcher = ArchivePrefetcher::instance();
-    if (prefetcher) {
-        prefetcher->waitUntilReady(paths, PREFETCH_WAIT_MS);
+    // Use what is already on disk (prepared by the prefetcher, or extracted
+    // earlier, even in a previous session) and wait only for the rest, so a
+    // warm-cache drag never queues behind unrelated background work.
+    QStringList resolved;
+    resolved.reserve(paths.size());
+    QStringList pending;
+    for (const QString& p : paths) {
+        QString local;
+        if (!ZipUtils::isZipPath(p)) {
+            local = p;
+        } else {
+            if (prefetcher) local = prefetcher->readyPath(p);
+            if (local.isEmpty()) local = ZipUtils::cachedExtraction(p);
+            if (local.isEmpty()) pending << p;
+        }
+        resolved << local;
+    }
+    if (prefetcher && !pending.isEmpty()) {
+        prefetcher->waitUntilReady(pending, PREFETCH_WAIT_MS);
     }
     QStringList out;
     out.reserve(paths.size());
-    for (const QString& p : paths) {
-        QString local = prefetcher ? prefetcher->readyPath(p) : QString();
+    for (int i = 0; i < paths.size(); ++i) {
+        const QString& p = paths.at(i);
+        QString local = resolved.at(i);
+        if (local.isEmpty() && prefetcher) local = prefetcher->readyPath(p);
         if (local.isEmpty()) {
             if (ZipUtils::isZipPath(p)) g_syncExtractions.fetch_add(1, std::memory_order_relaxed);
             local = ZipUtils::ensureExtracted(p);
