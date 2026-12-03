@@ -67,6 +67,9 @@ public:
     // Returns a real file for a composite path (extracting it into the cache
     // under its original file name) or the input unchanged for plain paths.
     static QString ensureExtracted(const QString& zipCompositePath);
+    // The file ensureExtracted would return for an archive entry if it is
+    // already in the extraction cache, without extracting; otherwise empty.
+    static QString cachedExtraction(const QString& zipCompositePath);
     static QString generateUuidV7();
     // Rejects traversal ("..") and absolute/drive-letter paths.
     static bool isSafeInnerPath(const QString& innerPath);
