@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OmniView
+Comment=Image gallery and viewer
+Exec=omniview-cpp %F
+Icon=omniview
+Terminal=false
+Categories=Graphics;Viewer;Qt;
+MimeType=inode/directory;
