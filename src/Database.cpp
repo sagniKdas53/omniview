@@ -581,24 +581,48 @@ bool Database::toggleFavorite(const QString& path, bool* outNewVal) {
     return true;
 }
 
-QVector<ImageRecord> Database::queryImages(const QueryFilter& filter) {
-    QVector<ImageRecord> results;
-    QSqlDatabase db = getDatabase();
-    if (!db.isOpen()) return results;
+namespace {
 
+const QString kRecordColumns = QStringLiteral(
+    "path, filename, subfolder, file_size, mtime, "
+    "width, height, aspect_type, color_name, "
+    "color_r, color_g, color_b, dhash, thumb_path, is_favorite, indexed");
+
+ImageRecord readRecord(const QSqlQuery& q) {
+    ImageRecord r;
+    r.path = q.value(0).toString();
+    r.filename = q.value(1).toString();
+    r.subfolder = q.value(2).toString();
+    r.fileSize = q.value(3).toLongLong();
+    r.mtime = q.value(4).toDouble();
+    r.width = q.value(5).toInt();
+    r.height = q.value(6).toInt();
+    r.aspectType = q.value(7).toString();
+    r.colorName = q.value(8).toString();
+    r.colorR = q.value(9).toInt();
+    r.colorG = q.value(10).toInt();
+    r.colorB = q.value(11).toInt();
+    r.dhash = q.value(12).toString();
+    r.thumbPath = q.value(13).toString();
+    r.isFavorite = (q.value(14).toInt() == 1);
+    r.indexed = (q.value(15).toInt() == 1);
+    return r;
+}
+
+// " WHERE ... ORDER BY ..." for a filter, with its bind values.
+QString filterSql(const QueryFilter& filter, QVector<QVariant>* params) {
     QStringList clauses{kPresentClause};
-    QVector<QVariant> params;
 
     if (!filter.exactPath.isEmpty()) {
         clauses.append(QStringLiteral("path = ?"));
-        params.append(filter.exactPath);
+        params->append(filter.exactPath);
     }
 
     if (!filter.rootDir.isEmpty()) {
-        const auto range = rootPathRange(filter.rootDir);
+        const auto range = Database::rootPathRange(filter.rootDir);
         clauses.append(kRootRangeClause);
-        params.append(range.first);
-        params.append(range.second);
+        params->append(range.first);
+        params->append(range.second);
     }
 
     switch (filter.folderScope) {
@@ -609,18 +633,18 @@ QVector<ImageRecord> Database::queryImages(const QueryFilter& filter) {
         break;
     case FolderScope::Subfolder:
         clauses.append(QStringLiteral("subfolder = ?"));
-        params.append(filter.subfolder);
+        params->append(filter.subfolder);
         break;
     }
 
     if (!filter.colorName.isEmpty() && filter.colorName != QStringLiteral("all")) {
         clauses.append(QStringLiteral("color_name = ?"));
-        params.append(filter.colorName);
+        params->append(filter.colorName);
     }
 
     if (!filter.aspectType.isEmpty() && filter.aspectType != QStringLiteral("all")) {
         clauses.append(QStringLiteral("aspect_type = ?"));
-        params.append(filter.aspectType);
+        params->append(filter.aspectType);
     }
 
     if (filter.favoriteOnly) {
@@ -630,12 +654,10 @@ QVector<ImageRecord> Database::queryImages(const QueryFilter& filter) {
     const QString term = filter.searchTerm.trimmed();
     if (!term.isEmpty()) {
         clauses.append(QStringLiteral("(filename LIKE ? ESCAPE '\\' OR subfolder LIKE ? ESCAPE '\\')"));
-        const QString pattern = QStringLiteral("%") + escapeSqlLike(term) + QStringLiteral("%");
-        params.append(pattern);
-        params.append(pattern);
+        const QString pattern = QStringLiteral("%") + Database::escapeSqlLike(term) + QStringLiteral("%");
+        params->append(pattern);
+        params->append(pattern);
     }
-
-    const QString whereSql = QStringLiteral("WHERE ") + clauses.join(QStringLiteral(" AND "));
 
     QString sortSql = QStringLiteral("mtime DESC");
     if (filter.sortBy == QStringLiteral("mtime_asc")) {
@@ -654,12 +676,20 @@ QVector<ImageRecord> Database::queryImages(const QueryFilter& filter) {
         sortSql += QStringLiteral(", path ASC");
     }
 
-    const QString sql = QStringLiteral(
-        "SELECT path, filename, subfolder, file_size, mtime, "
-        "       width, height, aspect_type, color_name, "
-        "       color_r, color_g, color_b, dhash, thumb_path, is_favorite, indexed "
-        "FROM images "
-    ) + whereSql + QStringLiteral(" ORDER BY ") + sortSql + QStringLiteral(";");
+    return QStringLiteral(" WHERE ") + clauses.join(QStringLiteral(" AND "))
+         + QStringLiteral(" ORDER BY ") + sortSql;
+}
+
+} // namespace
+
+QVector<ImageRecord> Database::queryImages(const QueryFilter& filter) {
+    QVector<ImageRecord> results;
+    QSqlDatabase db = getDatabase();
+    if (!db.isOpen()) return results;
+
+    QVector<QVariant> params;
+    const QString sql = QStringLiteral("SELECT ") + kRecordColumns + QStringLiteral(" FROM images")
+                      + filterSql(filter, &params) + QStringLiteral(";");
 
     QSqlQuery q(db);
     q.setForwardOnly(true);
@@ -670,29 +700,71 @@ QVector<ImageRecord> Database::queryImages(const QueryFilter& filter) {
 
     if (q.exec()) {
         while (q.next()) {
-            ImageRecord r;
-            r.path = q.value(0).toString();
-            r.filename = q.value(1).toString();
-            r.subfolder = q.value(2).toString();
-            r.fileSize = q.value(3).toLongLong();
-            r.mtime = q.value(4).toDouble();
-            r.width = q.value(5).toInt();
-            r.height = q.value(6).toInt();
-            r.aspectType = q.value(7).toString();
-            r.colorName = q.value(8).toString();
-            r.colorR = q.value(9).toInt();
-            r.colorG = q.value(10).toInt();
-            r.colorB = q.value(11).toInt();
-            r.dhash = q.value(12).toString();
-            r.thumbPath = q.value(13).toString();
-            r.isFavorite = (q.value(14).toInt() == 1);
-            r.indexed = (q.value(15).toInt() == 1);
-            results.append(r);
+            results.append(readRecord(q));
         }
     } else {
         m_lastError = q.lastError().text();
     }
 
+    return results;
+}
+
+QVector<ImageKey> Database::queryImageKeys(const QueryFilter& filter, bool withHash) {
+    QVector<ImageKey> results;
+    QSqlDatabase db = getDatabase();
+    if (!db.isOpen()) return results;
+
+    QVector<QVariant> params;
+    const QString sql = QStringLiteral("SELECT path") + (withHash ? QStringLiteral(", dhash") : QString())
+                      + QStringLiteral(" FROM images") + filterSql(filter, &params) + QStringLiteral(";");
+
+    QSqlQuery q(db);
+    q.setForwardOnly(true);
+    q.prepare(sql);
+    for (const auto& p : params) {
+        q.addBindValue(p);
+    }
+    if (q.exec()) {
+        while (q.next()) {
+            ImageKey key;
+            key.path = q.value(0).toString();
+            if (withHash) key.dhash = q.value(1).toString();
+            results.append(key);
+        }
+    } else {
+        m_lastError = q.lastError().text();
+    }
+    return results;
+}
+
+QVector<ImageRecord> Database::queryImagesByPaths(const QStringList& paths) {
+    QVector<ImageRecord> results;
+    if (paths.isEmpty()) return results;
+    QSqlDatabase db = getDatabase();
+    if (!db.isOpen()) return results;
+    results.reserve(static_cast<int>(paths.size()));
+
+    // Chunked to stay under SQLite's bound-parameter limit (999 before 3.32).
+    constexpr int kChunk = 500;
+    for (int start = 0; start < paths.size(); start += kChunk) {
+        const int n = static_cast<int>(qMin<qsizetype>(kChunk, paths.size() - start));
+        QStringList marks;
+        for (int i = 0; i < n; ++i) marks << QStringLiteral("?");
+        QSqlQuery q(db);
+        q.setForwardOnly(true);
+        q.prepare(QStringLiteral("SELECT ") + kRecordColumns + QStringLiteral(" FROM images WHERE path IN (")
+                  + marks.join(QLatin1Char(',')) + QStringLiteral(");"));
+        for (int i = 0; i < n; ++i) {
+            q.addBindValue(paths.at(start + i));
+        }
+        if (!q.exec()) {
+            m_lastError = q.lastError().text();
+            continue;
+        }
+        while (q.next()) {
+            results.append(readRecord(q));
+        }
+    }
     return results;
 }
 

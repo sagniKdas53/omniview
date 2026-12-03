@@ -11,15 +11,15 @@ GalleryModel::GalleryModel(QObject* parent)
 
 int GalleryModel::rowCount(const QModelIndex& parent) const {
     if (parent.isValid()) return 0;
-    return static_cast<int>(m_items.size());
+    return static_cast<int>(m_paths.size());
 }
 
 QVariant GalleryModel::data(const QModelIndex& index, int role) const {
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_items.size()) {
+    const ImageRecord* itemPtr = index.isValid() ? getItem(index.row()) : nullptr;
+    if (!itemPtr) {
         return QVariant();
     }
-
-    const ImageRecord& item = m_items.at(index.row());
+    const ImageRecord& item = *itemPtr;
 
     switch (role) {
     case Qt::DisplayRole:
@@ -81,22 +81,78 @@ QHash<int, QByteArray> GalleryModel::roleNames() const {
     return roles;
 }
 
-void GalleryModel::setItems(QVector<ImageRecord> items) {
+void GalleryModel::setRows(QVector<QString> paths, QHash<QString, int> rowOfPath) {
     beginResetModel();
-    m_items = std::move(items);
+    m_paths = std::move(paths);
+    m_pathToRow = std::move(rowOfPath);
+    m_pages.clear();
+    endResetModel();
+}
+
+void GalleryModel::setItems(const QVector<ImageRecord>& items) {
+    beginResetModel();
+    m_paths.clear();
+    m_paths.reserve(items.size());
     m_pathToRow.clear();
-    m_pathToRow.reserve(m_items.size());
-    for (int i = 0; i < m_items.size(); ++i) {
-        m_pathToRow.insert(m_items.at(i).path, i);
+    m_pathToRow.reserve(static_cast<int>(items.size()));
+    m_pages.clear();
+    for (int i = 0; i < items.size(); ++i) {
+        m_pathToRow.insert(items.at(i).path, i);
+        m_paths.append(items.at(i).path);
+    }
+    for (int start = 0; start < items.size(); start += PAGE_SIZE) {
+        m_pages.insert(start / PAGE_SIZE, items.mid(start, PAGE_SIZE));
     }
     endResetModel();
 }
 
-const ImageRecord* GalleryModel::getItem(int row) const {
-    if (row >= 0 && row < m_items.size()) {
-        return &m_items.at(row);
+void GalleryModel::ensurePage(int page) const {
+    if (m_pages.contains(page)) return;
+    const int start = page * PAGE_SIZE;
+    const int end = qMin(static_cast<int>(m_paths.size()), start + PAGE_SIZE);
+    QStringList wanted;
+    wanted.reserve(end - start);
+    for (int row = start; row < end; ++row) wanted << m_paths.at(row);
+
+    QHash<QString, ImageRecord> byPath;
+    if (m_loader) {
+        const QVector<ImageRecord> loaded = m_loader(wanted);
+        byPath.reserve(static_cast<int>(loaded.size()));
+        for (const ImageRecord& r : loaded) byPath.insert(r.path, r);
     }
-    return nullptr;
+    QVector<ImageRecord> rows;
+    rows.reserve(end - start);
+    for (const QString& path : wanted) {
+        auto it = byPath.find(path);
+        if (it != byPath.end()) {
+            rows.append(*it);
+        } else {
+            // Removed since the query ran: a bare row until the next refresh.
+            ImageRecord r;
+            r.path = path;
+            r.filename = path.section(QLatin1Char('/'), -1);
+            rows.append(r);
+        }
+    }
+    m_pages.insert(page, rows);
+}
+
+ImageRecord* GalleryModel::loadedItem(int row) const {
+    if (row < 0 || row >= m_paths.size()) return nullptr;
+    auto it = m_pages.find(row / PAGE_SIZE);
+    if (it == m_pages.end()) return nullptr;
+    const int offset = row % PAGE_SIZE;
+    return offset < it->size() ? &(*it)[offset] : nullptr;
+}
+
+const ImageRecord* GalleryModel::getItem(int row) const {
+    if (row < 0 || row >= m_paths.size()) return nullptr;
+    ensurePage(row / PAGE_SIZE);
+    return loadedItem(row);
+}
+
+QString GalleryModel::pathAt(int row) const {
+    return (row >= 0 && row < m_paths.size()) ? m_paths.at(row) : QString();
 }
 
 int GalleryModel::rowForPath(const QString& path) const {
@@ -105,10 +161,15 @@ int GalleryModel::rowForPath(const QString& path) const {
 
 void GalleryModel::updateItemFeatures(const QString& path, const ImageFeatures& feat) {
     const int row = rowForPath(path);
-    if (row < 0 || row >= m_items.size()) return;
-
-    if (!feat.valid) return;
-    ImageRecord& item = m_items[row];
+    if (row < 0 || !feat.valid) return;
+    // Rows on pages not loaded yet will read the stored features from the DB.
+    ImageRecord* loaded = loadedItem(row);
+    if (!loaded) {
+        const QModelIndex idx = index(row, 0);
+        emit dataChanged(idx, idx);
+        return;
+    }
+    ImageRecord& item = *loaded;
     if (feat.width <= 0 || feat.height <= 0) {
         item.thumbPath = feat.thumbPath;
         const QModelIndex idx = index(row, 0);
@@ -132,8 +193,8 @@ void GalleryModel::updateItemFeatures(const QString& path, const ImageFeatures& 
 
 void GalleryModel::setItemFavorite(const QString& path, bool fav) {
     const int row = rowForPath(path);
-    if (row < 0 || row >= m_items.size()) return;
-    m_items[row].isFavorite = fav;
+    if (row < 0) return;
+    if (ImageRecord* item = loadedItem(row)) item->isFavorite = fav;
     const QModelIndex idx = index(row, 0);
     emit dataChanged(idx, idx, {GalleryRoles::IsFavoriteRole});
 }

@@ -6,7 +6,11 @@
 #include <QPushButton>
 #include <QSlider>
 #include <QVector>
+#include <QHash>
 #include "Database.h"
+#include "ImageDecoder.h"
+
+#include <functional>
 
 namespace OmniView {
 
@@ -37,7 +41,14 @@ class ViewerWindow : public QMainWindow {
 public:
     explicit ViewerWindow(QWidget* parent = nullptr);
 
+    using RecordLookup = std::function<ImageRecord(const QString& path)>;
+
+    // Shows items[index]; the viewer keeps its own copy of the list.
     void showImage(const QVector<ImageRecord>& items, int index);
+    // Same, for a list of paths whose records are looked up only when shown
+    // (the gallery passes its row order; copying it is O(1)).
+    void showPaths(QVector<QString> paths, RecordLookup lookup, int index);
+    int itemCount() const { return static_cast<int>(m_paths.size()); }
     int currentIndex() const { return m_currentIndex; }
     double zoomFactor() const { return m_zoomFactor; }
     bool fitMode() const { return m_fitMode; }
@@ -45,8 +56,23 @@ public:
     static constexpr double MIN_ZOOM = 0.01;
     static constexpr double MAX_ZOOM = 10.0;
     static constexpr int MAX_VIEW_DIMENSION = 8192;
+    // Decoded full-size images kept for the current and neighbouring items.
+    static constexpr int DECODE_CACHE_ENTRIES = 3;
+    static constexpr qint64 DECODE_CACHE_BYTES = qint64(512) * 1024 * 1024;
+
     void setDarkMode(bool dark);
     void setFavoriteState(const QString& path, bool favorite);
+    // Supplies an already cached thumbnail, shown scaled up while the full
+    // image decodes. May return a null pixmap.
+    void setPreviewProvider(std::function<QPixmap(const QString&)> provider) {
+        m_previewProvider = std::move(provider);
+    }
+
+    // True while the current item's full decode has not arrived yet.
+    bool isLoading() const { return m_loading; }
+    const QImage& currentImage() const { return m_currentImage; }
+    ImageDecoder* decoder() const { return m_decoder; }
+    const DecodedImageCache& decodeCache() const { return m_decodeCache; }
 
 signals:
     void favoriteToggled(int index, const QString& path);
@@ -74,12 +100,20 @@ private slots:
     void showInFolder();
 
 private:
+    void showList(QVector<QString> paths, RecordLookup lookup, int index);
+    ImageRecord recordAt(int index) const;
     void loadCurrentImage();
+    void applyDecoded(const DecodedImage& decoded);
+    void onDecoded(const DecodedImage& decoded);
+    void requestDecodes();
+    QStringList neighbourhoodPaths() const;
     void updateDisplay();
     void applyTheme();
     void zoomBy(double factor);
 
-    QVector<ImageRecord> m_items;
+    QVector<QString> m_paths;
+    RecordLookup m_lookup;
+    mutable QHash<QString, ImageRecord> m_records;   // looked up so far (plus favourite changes)
     int m_currentIndex = 0;
     double m_zoomFactor = 1.0;
     bool m_fitMode = true;
@@ -90,6 +124,12 @@ private:
     QLabel* m_infoLabel = nullptr;
     QPushButton* m_btnFav = nullptr;
     DragButton* m_dragBtn = nullptr;
+
+    ImageDecoder* m_decoder = nullptr;
+    DecodedImageCache m_decodeCache{DECODE_CACHE_ENTRIES, DECODE_CACHE_BYTES};
+    std::function<QPixmap(const QString&)> m_previewProvider;
+    quint64 m_listGeneration = 0; // bumped for every new list; tags decode requests
+    bool m_loading = false;     // m_currentImage is a preview (or empty) until the decode lands
 
     QImage m_currentImage;
     QSize m_originalSize;      // full, orientation-corrected size of the source

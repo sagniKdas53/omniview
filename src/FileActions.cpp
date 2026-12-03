@@ -1,4 +1,5 @@
 #include "FileActions.h"
+#include "ArchivePrefetcher.h"
 #include "ZipUtils.h"
 
 #include <QApplication>
@@ -12,14 +13,51 @@
 #include <QProcess>
 #include <QUrl>
 
+#include <atomic>
+
 namespace OmniView {
 namespace FileActions {
 
+namespace {
+std::atomic<int> g_syncExtractions{0}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+} // namespace
+
+int synchronousExtractionCount() {
+    return g_syncExtractions.load(std::memory_order_relaxed);
+}
+
 QStringList resolveLocalFiles(const QStringList& paths) {
+    ArchivePrefetcher* prefetcher = ArchivePrefetcher::instance();
+    // Use what is already on disk (prepared by the prefetcher, or extracted
+    // earlier, even in a previous session) and wait only for the rest, so a
+    // warm-cache drag never queues behind unrelated background work.
+    QStringList resolved;
+    resolved.reserve(paths.size());
+    QStringList pending;
+    for (const QString& p : paths) {
+        QString local;
+        if (!ZipUtils::isZipPath(p)) {
+            local = p;
+        } else {
+            if (prefetcher) local = prefetcher->readyPath(p);
+            if (local.isEmpty()) local = ZipUtils::cachedExtraction(p);
+            if (local.isEmpty()) pending << p;
+        }
+        resolved << local;
+    }
+    if (prefetcher && !pending.isEmpty()) {
+        prefetcher->waitUntilReady(pending, PREFETCH_WAIT_MS);
+    }
     QStringList out;
     out.reserve(paths.size());
-    for (const QString& p : paths) {
-        const QString local = ZipUtils::ensureExtracted(p);
+    for (int i = 0; i < paths.size(); ++i) {
+        const QString& p = paths.at(i);
+        QString local = resolved.at(i);
+        if (local.isEmpty() && prefetcher) local = prefetcher->readyPath(p);
+        if (local.isEmpty()) {
+            if (ZipUtils::isZipPath(p)) g_syncExtractions.fetch_add(1, std::memory_order_relaxed);
+            local = ZipUtils::ensureExtracted(p);
+        }
         if (!local.isEmpty() && QFileInfo(local).isFile()) {
             out.append(local);
         }

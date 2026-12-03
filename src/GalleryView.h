@@ -84,6 +84,7 @@ private:
     QPersistentModelIndex m_pendingToggleOnRelease;
     QPersistentModelIndex m_pendingSingleSelectOnRelease;
     QStringList m_selectionBeforeReset;
+    QString m_hoverPath;                 // card under the pointer, for pre-extraction
     bool m_selectMode = false;
     bool m_darkMode = true;
 };

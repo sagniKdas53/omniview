@@ -255,6 +255,42 @@ private slots:
         QCOMPARE(counts.last().at(1).toStringList(), QStringList{QStringLiteral("/media/img1.jpg")});
     }
 
+    void selectionSurvivesPagedRefreshWithoutLoadingPages() {
+        ViewFixture f(0);
+        int loads = 0;
+        f.model.setPageLoader([&](const QStringList& paths) {
+            ++loads;
+            QVector<ImageRecord> out;
+            for (const QString& p : paths) {
+                ImageRecord r;
+                r.path = p;
+                r.filename = QFileInfo(p).fileName();
+                out.append(r);
+            }
+            return out;
+        });
+        auto rowsOf = [](const QVector<QString>& paths) {
+            QHash<QString, int> index;
+            for (int i = 0; i < paths.size(); ++i) index.insert(paths.at(i), i);
+            return index;
+        };
+        QVector<QString> paths;
+        for (int i = 0; i < 5000; ++i) paths.append(QStringLiteral("/media/p%1.jpg").arg(i));
+        f.model.setRows(paths, rowsOf(paths));
+        f.view.selectionModel()->select(f.model.index(10, 0), QItemSelectionModel::Select);
+        f.view.selectionModel()->select(f.model.index(4321, 0), QItemSelectionModel::Select);
+        std::reverse(paths.begin(), paths.end());
+        const int loadsBefore = loads;
+        f.model.setRows(paths, rowsOf(paths));
+        QStringList selected = f.view.getSelectedPaths();
+        selected.sort();
+        QCOMPARE(selected, (QStringList{QStringLiteral("/media/p10.jpg"), QStringLiteral("/media/p4321.jpg")}));
+        QVERIFY(f.view.selectionModel()->isSelected(f.model.index(4999 - 4321, 0)));
+        // Remembering and restoring the selection never loaded a far page.
+        QVERIFY(f.model.loadedPageCount() <= 2);
+        QVERIFY(loads - loadsBefore <= 2);
+    }
+
     void invertSelectionIsOneChange() {
         ViewFixture f(2000);
         f.view.selectionModel()->select(f.model.index(0, 0), QItemSelectionModel::Select);
@@ -489,6 +525,7 @@ private slots:
         QVERIFY(favButton);
         QVERIFY(favButton->text().contains(QStringLiteral("Favorited")));
         QTest::keyClick(&viewer, Qt::Key_Right);
+        QTRY_VERIFY(!viewer.isLoading());
         QVERIFY2(viewer.windowTitle().startsWith(QStringLiteral("bad%2C.png")), qPrintable(viewer.windowTitle()));
         QVERIFY(!favButton->text().contains(QStringLiteral("Favorited")));
         bool reported = false;
@@ -508,6 +545,7 @@ private slots:
         viewer.resize(900, 600);
         viewer.showImage({tall}, 0);
         QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(!viewer.isLoading());
         QCoreApplication::processEvents();
         const double fit = viewer.zoomFactor();
         QVERIFY(fit < 0.1);
@@ -527,6 +565,7 @@ private slots:
         viewer.resize(900, 600);
         viewer.showImage({wide}, 0);
         QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(!viewer.isLoading());
         for (int i = 0; i < 100 && viewer.zoomFactor() < ViewerWindow::MAX_ZOOM; ++i) {
             QTest::keyClick(&viewer, Qt::Key_Plus);
         }
@@ -563,6 +602,7 @@ private slots:
         viewer.resize(900, 700);
         viewer.showImage({big}, 0);
         QVERIFY(QTest::qWaitForWindowExposed(&viewer));
+        QTRY_VERIFY(!viewer.isLoading());
         QTest::keyClick(&viewer, Qt::Key_0); // 1:1, so the scroll area can scroll
         QCOMPARE(viewer.zoomFactor(), 1.0);
         auto* vp = viewer.findChild<QScrollArea*>()->viewport();
@@ -587,6 +627,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!w.isScanInProgress(), 10000);
         auto* view = w.findChild<GalleryView*>();
         QVERIFY(view);
+        QTRY_VERIFY(!w.isGalleryRefreshPending());
         QCOMPARE(view->model()->rowCount(), 3);
 
         Database db(Config::dbPath());
@@ -602,11 +643,13 @@ private slots:
         QVERIFY(favItem);
         emit folders->itemClicked(favItem);
         QCOMPARE(w.filterState().scope(), FilterState::Scope::Favorites);
+        QTRY_VERIFY(!w.isGalleryRefreshPending());
         QCOMPARE(view->model()->rowCount(), 2);
 
         w.changeRootDir(rootB);
         QCOMPARE(w.filterState().scope(), FilterState::Scope::AllImages);
         QTRY_VERIFY_WITH_TIMEOUT(!w.isScanInProgress(), 10000);
+        QTRY_VERIFY(!w.isGalleryRefreshPending());
         QCOMPARE(view->model()->rowCount(), 1);
     }
 
@@ -629,6 +672,7 @@ private slots:
         w.changeRootDir(root); // same root: plain rescan
         QTRY_VERIFY_WITH_TIMEOUT(!w.isScanInProgress(), 10000);
         QCOMPARE(w.filterState().scope(), FilterState::Scope::AllImages);
+        QTRY_VERIFY(!w.isGalleryRefreshPending());
         QCOMPARE(w.findChild<GalleryView*>()->model()->rowCount(), 1);
     }
 
@@ -642,6 +686,7 @@ private slots:
         w.changeRootDir(small); // supersedes the first scan immediately
         QTRY_VERIFY_WITH_TIMEOUT(!w.isScanInProgress(), 10000);
         QCOMPARE(w.currentRootDir(), QDir(small).absolutePath());
+        QTRY_VERIFY(!w.isGalleryRefreshPending());
         QCOMPARE(w.findChild<GalleryView*>()->model()->rowCount(), 1);
         bool sawTotal = false;
         for (auto* l : w.findChildren<QLabel*>()) {

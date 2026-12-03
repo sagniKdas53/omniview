@@ -13,8 +13,15 @@ namespace OmniView {
 namespace FileActions {
 
 // Maps gallery paths to real files: archive entries are extracted into the
-// cache, missing files are dropped. Order is preserved.
+// cache, missing files are dropped. Order is preserved. Entries the
+// ArchivePrefetcher already extracted are used as they are; entries it is
+// still working on are waited for (at most PREFETCH_WAIT_MS), and anything
+// left is extracted on the calling thread.
 QStringList resolveLocalFiles(const QStringList& paths);
+constexpr int PREFETCH_WAIT_MS = 2000;
+
+// Archive entries resolveLocalFiles had to extract itself (tests).
+int synchronousExtractionCount();
 
 // MIME data for dragging or copying files: file URLs, plain-text paths and
 // the GNOME/KDE "x-special/gnome-copied-files" copy format. Caller owns it.

@@ -30,7 +30,7 @@ OmniView CPP is a native, high-performance C++ implementation of OmniView built 
 - **Full-Featured Sub-Window Image Viewer**:
   - Non-modal sub-window allowing side-by-side comparison with the gallery.
   - Smooth pan and zoom (`+`, `-`, mouse wheel, `1:1`, and fit-to-screen `⛶ Fit`).
-  - Arrow key navigation (`Left` / `Right`).
+  - Arrow key navigation (`Left` / `Right`). Images decode in the background: the cached thumbnail shows at once, and the next and previous images are prefetched.
   - Dedicated `🖐 Drag to Attach` button right on the viewer toolbar.
   - One-click file copying, path copying, and folder opening (`xdg-open`).
 - **Dark & Light Mode**:
@@ -78,6 +78,11 @@ cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
 ```
 
 Sanitizer suppressions in `tools/sanitizers/` cover uninstrumented Qt libraries only.
+`tools/theme-screenshots/` builds a small tool that dumps every widget's stylesheet and grabs the
+main window, viewer and card menu in both themes (`SHOT_OUT=<dir> [SHOT_BASE=<dir>] ./theme_shot`).
+Run it on two trees with the same `SHOT_BASE` to check a styling change
+pixel for pixel.
+
 Static analysis: `clang-tidy -p <build dir with CMAKE_EXPORT_COMPILE_COMMANDS=ON> src/*.cpp tests/*.cpp`
 uses the repository's `.clang-tidy`.
 

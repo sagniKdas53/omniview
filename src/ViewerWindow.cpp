@@ -1,7 +1,9 @@
 #include "ViewerWindow.h"
+#include "Theme.h"
 #include "ColorUtils.h"
 #include "FileActions.h"
 #include "ZipUtils.h"
+#include "ArchivePrefetcher.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -89,6 +91,9 @@ ViewerWindow::ViewerWindow(QWidget* parent)
     setWindowTitle(QStringLiteral("OmniView — Image Viewer"));
     resize(1100, 780);
 
+    m_decoder = new ImageDecoder(QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION), this);
+    connect(m_decoder, &ImageDecoder::decoded, this, &ViewerWindow::onDecoded);
+
     auto* centralWidget = new QWidget(this);
     setCentralWidget(centralWidget);
 
@@ -138,19 +143,7 @@ ViewerWindow::ViewerWindow(QWidget* parent)
 
     // Direct Drag-and-Drop Button (Indigo pill)
     m_dragBtn = new DragButton(QStringLiteral("📤 Drag to Attach"), this);
-    m_dragBtn->setStyleSheet(QStringLiteral(
-        "QPushButton {"
-        "    background-color: #4f46e5;"
-        "    color: #ffffff;"
-        "    font-weight: bold;"
-        "    padding: 5px 12px;"
-        "    border-radius: 5px;"
-        "    border: none;"
-        "}"
-        "QPushButton:hover {"
-        "    background-color: #4338ca;"
-        "}"
-    ));
+    m_dragBtn->setStyleSheet(Theme::dragButtonStyleSheet(QStringLiteral("5px 12px")));
     toolLayout->addWidget(m_dragBtn);
 
     m_btnFav = new QPushButton(QStringLiteral("⭐ Favorite"), this);
@@ -191,7 +184,7 @@ ViewerWindow::ViewerWindow(QWidget* parent)
     toolLayout->addStretch(1);
 
     m_infoLabel = new QLabel(this);
-    m_infoLabel->setStyleSheet(QStringLiteral("color: #38bdf8; font-weight: bold; font-size: 11px;"));
+    m_infoLabel->setStyleSheet(Theme::viewerInfoStyleSheet());
     toolLayout->addWidget(m_infoLabel);
 
     mainLayout->addWidget(toolBar);
@@ -228,66 +221,49 @@ void ViewerWindow::setDarkMode(bool dark) {
 }
 
 void ViewerWindow::applyTheme() {
-    if (m_darkMode) {
-        setStyleSheet(QStringLiteral(
-            "QMainWindow, QWidget {"
-            "    font-family: \"Noto Sans\", \"Ubuntu\", \"DejaVu Sans\", \"Symbola\", \"Noto Color Emoji\", \"Segoe UI Emoji\", sans-serif;"
-            "    background-color: #161922;"
-            "    color: #dce1eb;"
-            "}"
-            "QPushButton {"
-            "    background-color: #1e2438;"
-            "    color: #dce1eb;"
-            "    border: 1px solid #2d3241;"
-            "    border-radius: 5px;"
-            "    padding: 5px 10px;"
-            "    font-size: 11px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: #283046;"
-            "    border-color: #4f46e5;"
-            "}"
-            "QScrollArea {"
-            "    background-color: #0b0f19;"
-            "    border: none;"
-            "}"
-            "QLabel {"
-            "    color: #94a3b8;"
-            "}"
-        ));
-    } else {
-        setStyleSheet(QStringLiteral(
-            "QMainWindow, QWidget {"
-            "    font-family: \"Noto Sans\", \"Ubuntu\", \"DejaVu Sans\", \"Symbola\", \"Noto Color Emoji\", \"Segoe UI Emoji\", sans-serif;"
-            "    background-color: #f8fafc;"
-            "    color: #0f172a;"
-            "}"
-            "QPushButton {"
-            "    background-color: #ffffff;"
-            "    color: #0f172a;"
-            "    border: 1px solid #cbd5e1;"
-            "    border-radius: 5px;"
-            "    padding: 5px 10px;"
-            "    font-size: 11px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: #f1f5f9;"
-            "    border-color: #4f46e5;"
-            "}"
-            "QScrollArea {"
-            "    background-color: #e2e8f0;"
-            "    border: none;"
-            "}"
-            "QLabel {"
-            "    color: #475569;"
-            "}"
-        ));
-    }
+    setStyleSheet(Theme::forMode(m_darkMode).viewerStyleSheet());
 }
 
 void ViewerWindow::showImage(const QVector<ImageRecord>& items, int index) {
-    m_items = items;
-    m_currentIndex = m_items.isEmpty() ? -1 : qBound(0, index, static_cast<int>(m_items.size()) - 1);
+    QVector<QString> paths;
+    QHash<QString, ImageRecord> records;
+    paths.reserve(items.size());
+    for (const ImageRecord& r : items) {
+        paths.append(r.path);
+        records.insert(r.path, r);
+    }
+    m_records = std::move(records);
+    showList(std::move(paths), RecordLookup(), index);
+}
+
+void ViewerWindow::showPaths(QVector<QString> paths, RecordLookup lookup, int index) {
+    m_records.clear();
+    showList(std::move(paths), std::move(lookup), index);
+}
+
+ImageRecord ViewerWindow::recordAt(int index) const {
+    if (index < 0 || index >= m_paths.size()) return ImageRecord();
+    const QString& path = m_paths.at(index);
+    auto it = m_records.constFind(path);
+    if (it != m_records.constEnd()) return *it;
+    ImageRecord record;
+    if (m_lookup) record = m_lookup(path);
+    if (record.path.isEmpty()) {
+        record.path = path;
+        record.filename = path.section(QLatin1Char('/'), -1);
+    }
+    m_records.insert(path, record);
+    return record;
+}
+
+void ViewerWindow::showList(QVector<QString> paths, RecordLookup lookup, int index) {
+    // A new list may hold changed files under the same paths: start clean,
+    // and ignore decodes still in flight for the old list.
+    m_decodeCache.clear();
+    ++m_listGeneration;
+    m_paths = std::move(paths);
+    m_lookup = std::move(lookup);
+    m_currentIndex = m_paths.isEmpty() ? -1 : qBound(0, index, static_cast<int>(m_paths.size()) - 1);
     m_fitMode = true;
     loadCurrentImage();
 
@@ -306,24 +282,82 @@ void ViewerWindow::loadCurrentImage() {
     m_currentImage = QImage();
     m_originalSize = QSize();
     m_loadError.clear();
+    m_loading = false;
     m_wheelAccumulator = 0;
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) {
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) {
         m_dragBtn->setFilePath(QString());
+        m_decoder->cancelPending();
         return;
     }
-    const QString path = m_items.at(m_currentIndex).path;
-    m_dragBtn->setFilePath(path);
-    // Bounded, EXIF-aware decode: anything larger than the largest view we
-    // ever render is decoded at reduced size where the format allows it.
-    m_currentImage = ColorUtils::loadImage(
-        path, QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION), &m_originalSize, &m_loadError);
+    const ImageRecord item = recordAt(m_currentIndex);
+    m_dragBtn->setFilePath(item.path);
+    if (auto* prefetcher = ArchivePrefetcher::instance()) {
+        prefetcher->setWanted(ArchivePrefetcher::Source::Viewer, {item.path});
+    }
+
+    if (const DecodedImage* cached = m_decodeCache.find(item.path)) {
+        applyDecoded(*cached);
+    } else {
+        // Show the thumbnail scaled up right away; the full decode replaces it.
+        m_loading = true;
+        const QPixmap preview = m_previewProvider ? m_previewProvider(item.path) : QPixmap();
+        if (!preview.isNull()) {
+            m_currentImage = preview.toImage();
+            if (item.width > 0 && item.height > 0) {
+                m_originalSize = QSize(item.width, item.height);
+            }
+        }
+    }
+    requestDecodes();
+}
+
+QStringList ViewerWindow::neighbourhoodPaths() const {
+    // Current first, then the next and previous items for prefetch.
+    QStringList paths;
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return paths;
+    paths << m_paths.at(m_currentIndex);
+    if (m_currentIndex + 1 < m_paths.size()) paths << m_paths.at(m_currentIndex + 1);
+    if (m_currentIndex > 0) paths << m_paths.at(m_currentIndex - 1);
+    return paths;
+}
+
+void ViewerWindow::requestDecodes() {
+    // The cache only ever holds the current neighbourhood, so a prefetch can
+    // never evict a neighbour in favour of an image we have moved away from.
+    const QStringList neighbourhood = neighbourhoodPaths();
+    m_decodeCache.retainOnly(neighbourhood);
+    QStringList wanted;
+    for (const QString& path : neighbourhood) {
+        if (!m_decodeCache.contains(path)) wanted << path;
+    }
+    m_decoder->setWanted(wanted, m_listGeneration);
+}
+
+void ViewerWindow::applyDecoded(const DecodedImage& decoded) {
+    m_loading = false;
+    m_currentImage = decoded.image;
+    m_originalSize = decoded.originalSize;
+    m_loadError = decoded.error;
     if (m_currentImage.isNull() && m_loadError.isEmpty()) {
         m_loadError = QStringLiteral("Could not load image");
     }
 }
 
+void ViewerWindow::onDecoded(const DecodedImage& decoded) {
+    // Results for an older list, or for items we have moved away from, are
+    // dropped, not cached.
+    if (decoded.generation != m_listGeneration) return;
+    if (!neighbourhoodPaths().contains(decoded.path)) return;
+    m_decodeCache.insert(decoded);
+    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_paths.size()
+        && m_paths.at(m_currentIndex) == decoded.path) {
+        applyDecoded(decoded);
+        updateDisplay();
+    }
+}
+
 void ViewerWindow::updateDisplay() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) {
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) {
         m_imageLabel->clear();
         m_imageLabel->setFixedSize(1, 1);
         m_infoLabel->clear();
@@ -331,16 +365,23 @@ void ViewerWindow::updateDisplay() {
         return;
     }
 
-    const ImageRecord& item = m_items.at(m_currentIndex);
+    const ImageRecord item = recordAt(m_currentIndex);
     m_btnFav->setText(item.isFavorite ? QStringLiteral("★ Favorited") : QStringLiteral("⭐ Favorite"));
     setWindowTitle(QStringLiteral("%1 — OmniView Viewer (%2 / %3)")
-        .arg(item.filename, QString::number(m_currentIndex + 1), QString::number(m_items.size())));
+        .arg(item.filename, QString::number(m_currentIndex + 1), QString::number(m_paths.size())));
 
+    if (m_currentImage.isNull() && m_loading) {
+        m_imageLabel->setFixedSize(m_scrollArea->viewport()->size());
+        m_imageLabel->setText(QStringLiteral("Loading…"));
+        m_infoLabel->setText(QStringLiteral("%1 / %2 — loading…")
+            .arg(QString::number(m_currentIndex + 1), QString::number(m_paths.size())));
+        return;
+    }
     if (m_currentImage.isNull()) {
         m_imageLabel->setFixedSize(m_scrollArea->viewport()->size());
         m_imageLabel->setText(QStringLiteral("⚠ %1").arg(m_loadError));
         m_infoLabel->setText(QStringLiteral("%1 / %2 — cannot display: %3")
-            .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size()), m_loadError));
+            .arg(QString::number(m_currentIndex + 1), QString::number(m_paths.size()), m_loadError));
         return;
     }
 
@@ -388,10 +429,11 @@ void ViewerWindow::updateDisplay() {
 
     const double mb = static_cast<double>(item.fileSize) / (1024.0 * 1024.0);
     const double shownZoom = static_cast<double>(targetSize.width()) / origSize.width();
-    m_infoLabel->setText(QStringLiteral("%1 / %2 — %3×%4 (%5 MB, %6%)")
-        .arg(QString::number(m_currentIndex + 1), QString::number(m_items.size()),
+    m_infoLabel->setText(QStringLiteral("%1 / %2 — %3×%4 (%5 MB, %6%)%7")
+        .arg(QString::number(m_currentIndex + 1), QString::number(m_paths.size()),
              QString::number(origSize.width()), QString::number(origSize.height()),
-             QString::number(mb, 'f', 1), QString::number(qRound(shownZoom * 100.0))));
+             QString::number(mb, 'f', 1), QString::number(qRound(shownZoom * 100.0)),
+             m_loading ? QStringLiteral(" — loading…") : QString()));
 }
 
 void ViewerWindow::zoomBy(double factor) {
@@ -430,7 +472,7 @@ void ViewerWindow::showPrevious() {
 }
 
 void ViewerWindow::showNext() {
-    if (m_currentIndex + 1 < m_items.size()) {
+    if (m_currentIndex + 1 < m_paths.size()) {
         ++m_currentIndex;
         m_fitMode = true;
         loadCurrentImage();
@@ -439,42 +481,48 @@ void ViewerWindow::showNext() {
 }
 
 void ViewerWindow::copyFile() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    FileActions::copyFilesToClipboard({m_items.at(m_currentIndex).path});
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    FileActions::copyFilesToClipboard({m_paths.at(m_currentIndex)});
 }
 
 void ViewerWindow::copyPath() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    QApplication::clipboard()->setText(m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    QApplication::clipboard()->setText(m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::copyImage() {
+    if (m_loading && m_currentIndex >= 0 && m_currentIndex < m_paths.size()) {
+        // Never copy the scaled-up preview: decode the real image now.
+        const QImage full = ColorUtils::loadImage(m_paths.at(m_currentIndex),
+                                                  QSize(MAX_VIEW_DIMENSION, MAX_VIEW_DIMENSION));
+        if (!full.isNull()) QApplication::clipboard()->setImage(full);
+        return;
+    }
     if (m_currentImage.isNull()) return;
     QApplication::clipboard()->setImage(m_currentImage);
 }
 
 void ViewerWindow::openDefaultViewer() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    FileActions::openWithDefaultApp(m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    FileActions::openWithDefaultApp(m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::toggleFavorite() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    emit favoriteToggled(m_currentIndex, m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    emit favoriteToggled(m_currentIndex, m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::setFavoriteState(const QString& path, bool favorite) {
-    for (auto& item : m_items) {
-        if (item.path == path) item.isFavorite = favorite;
-    }
-    if (m_currentIndex >= 0 && m_currentIndex < m_items.size() && m_items.at(m_currentIndex).path == path) {
+    auto it = m_records.find(path);
+    if (it != m_records.end()) it->isFavorite = favorite;
+    if (m_currentIndex >= 0 && m_currentIndex < m_paths.size() && m_paths.at(m_currentIndex) == path) {
         m_btnFav->setText(favorite ? QStringLiteral("★ Favorited") : QStringLiteral("⭐ Favorite"));
     }
 }
 
 void ViewerWindow::showInFolder() {
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size()) return;
-    FileActions::revealInFileManager(m_items.at(m_currentIndex).path);
+    if (m_currentIndex < 0 || m_currentIndex >= m_paths.size()) return;
+    FileActions::revealInFileManager(m_paths.at(m_currentIndex));
 }
 
 void ViewerWindow::keyPressEvent(QKeyEvent* event) {
@@ -556,11 +604,20 @@ void ViewerWindow::showEvent(QShowEvent* event) {
 void ViewerWindow::hideEvent(QHideEvent* event) {
     QMainWindow::hideEvent(event);
     if (!event->spontaneous()) {
-        // Closed (not minimized): release the decoded image and pixmap.
+        // Closed (not minimized): release the decoded images and pixmap.
+        m_decoder->cancelPending();
+        m_decodeCache.clear();
+        ++m_listGeneration;
+        if (auto* prefetcher = ArchivePrefetcher::instance()) {
+            prefetcher->setWanted(ArchivePrefetcher::Source::Viewer, {});
+        }
+        m_loading = false;
         m_currentImage = QImage();
         m_imageLabel->clear();
         m_currentIndex = -1;
-        m_items.clear();
+        m_paths.clear();
+        m_records.clear();
+        m_lookup = RecordLookup();
     }
 }
 

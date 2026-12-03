@@ -58,6 +58,9 @@ public:
     static QVector<ImageRecord> rankBySimilarity(const QVector<ImageRecord>& records,
                                                  const QString& dhash,
                                                  int threshold = SIMILARITY_THRESHOLD);
+    // The same ranking over keys (path + dHash), for the off-thread query.
+    static QVector<ImageKey> rankKeysBySimilarity(const QVector<ImageKey>& keys,
+                                                  const QString& dhash, int threshold = SIMILARITY_THRESHOLD);
 
 private:
     Scope m_scope = Scope::AllImages;

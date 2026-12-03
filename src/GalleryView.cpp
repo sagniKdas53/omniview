@@ -1,4 +1,6 @@
 #include "GalleryView.h"
+#include "Theme.h"
+#include "ArchivePrefetcher.h"
 #include "ColorUtils.h"
 #include "FileActions.h"
 #include "GalleryModel.h"
@@ -17,34 +19,6 @@
 namespace OmniView {
 
 namespace {
-
-QString menuStyleSheet(bool dark) {
-    return QStringLiteral(
-        "QMenu {"
-        "    background-color: %1;"
-        "    color: %2;"
-        "    border: 1px solid %3;"
-        "    border-radius: 6px;"
-        "    padding: 4px;"
-        "}"
-        "QMenu::item {"
-        "    padding: 6px 20px 6px 12px;"
-        "    border-radius: 4px;"
-        "}"
-        "QMenu::item:selected {"
-        "    background-color: #4f46e5;"
-        "    color: #ffffff;"
-        "}"
-        "QMenu::separator {"
-        "    height: 1px;"
-        "    background-color: %4;"
-        "    margin: 4px 8px;"
-        "}"
-    ).arg(dark ? QStringLiteral("#1e2230") : QStringLiteral("#ffffff"),
-          dark ? QStringLiteral("#e2e8f0") : QStringLiteral("#0f172a"),
-          dark ? QStringLiteral("#334155") : QStringLiteral("#cbd5e1"),
-          dark ? QStringLiteral("#334155") : QStringLiteral("#e2e8f0"));
-}
 
 QPointF localPosOf(const QMouseEvent* e) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -174,11 +148,11 @@ QStringList GalleryView::getSelectedPaths() const {
     const GalleryModel* gModel = galleryModel();
     if (!gModel) return paths;
 
+    // By path only: never loads record pages (Select All over 100k rows).
     for (int r : getSelectedRows()) {
-        if (const auto* it = gModel->getItem(r)) {
-            if (!it->path.isEmpty()) {
-                paths.append(it->path);
-            }
+        const QString path = gModel->pathAt(r);
+        if (!path.isEmpty()) {
+            paths.append(path);
         }
     }
     return paths;
@@ -306,6 +280,19 @@ void GalleryView::mousePressEvent(QMouseEvent* event) {
 void GalleryView::mouseMoveEvent(QMouseEvent* event) {
     const QModelIndex hoverIdx = indexAt(event->pos());
     viewport()->setCursor(hoverIdx.isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    if (!(event->buttons() & Qt::LeftButton)) {
+        // An archive card the pointer rests on is likely to be dragged next.
+        const GalleryModel* gModel = galleryModel();
+        const ImageRecord* hovered = (gModel && hoverIdx.isValid()) ? gModel->getItem(hoverIdx.row()) : nullptr;
+        const QString hoverPath = hovered ? hovered->path : QString();
+        if (hoverPath != m_hoverPath) {
+            m_hoverPath = hoverPath;
+            if (auto* prefetcher = ArchivePrefetcher::instance()) {
+                prefetcher->setWanted(ArchivePrefetcher::Source::Hover,
+                                      hoverPath.isEmpty() ? QStringList() : QStringList{hoverPath});
+            }
+        }
+    }
 
     if (!(event->buttons() & Qt::LeftButton)) {
         if (m_pressActive) resetPressState();
@@ -541,7 +528,7 @@ void GalleryView::contextMenuEvent(QContextMenuEvent* event) {
     const bool isMulti = selectedPaths.size() > 1 && clicked && selectedPaths.contains(clicked->path);
 
     QMenu menu(this);
-    menu.setStyleSheet(menuStyleSheet(m_darkMode));
+    menu.setStyleSheet(Theme::forMode(m_darkMode).menuStyleSheet());
 
     if (isMulti) {
         auto* actCount = menu.addAction(QStringLiteral("📦 %1 files selected").arg(selectedPaths.size()));

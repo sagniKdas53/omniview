@@ -9,6 +9,7 @@
 #include <QColor>
 
 #include "Config.h"
+#include "TestSupport.h"
 #include "ColorUtils.h"
 #include "ZipUtils.h"
 #include "Scanner.h"
@@ -570,6 +571,7 @@ private slots:
         };
 
         viewer.showImage(items, 0);
+        QTRY_VERIFY(!viewer.isLoading());
         QCoreApplication::processEvents();
 
         QVERIFY(viewer.windowTitle().contains(QStringLiteral("highres.png")));
@@ -592,6 +594,7 @@ private slots:
 };
 
 int main(int argc, char** argv) {
+    OmniViewTest::pinTimeZone();
     QTemporaryDir cache;
     if (!cache.isValid()) return 1;
     qputenv("OMNIVIEW_CACHE_DIR", cache.path().toUtf8());

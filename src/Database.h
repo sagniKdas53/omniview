@@ -55,6 +55,12 @@ struct QueryFilter {
     QString exactPath;
 };
 
+// The identity (and, for similarity ranking, the hash) of one gallery row.
+struct ImageKey {
+    QString path;
+    QString dhash;
+};
+
 struct Stats {
     int totalImages = 0;
     qint64 totalBytes = 0;
@@ -109,6 +115,12 @@ public:
     bool hasDecodeFailure(const QString& path, double mtime, qint64 fileSize);
     bool toggleFavorite(const QString& path, bool* outNewVal = nullptr);
     QVector<ImageRecord> queryImages(const QueryFilter& filter);
+    // Same rows and order as queryImages, but only the path (and the dHash
+    // when withHash): cheap enough to run for 100k rows on a worker.
+    QVector<ImageKey> queryImageKeys(const QueryFilter& filter, bool withHash = false);
+    // Full records for the given paths, in no particular order. Paths without
+    // a (present or missing) row are left out.
+    QVector<ImageRecord> queryImagesByPaths(const QStringList& paths);
     // Subfolder name ("" for the root folder itself) and image count.
     QVector<QPair<QString, int>> getSubfoldersWithCounts(const QString& rootDir);
     Stats getStats(const QString& rootDir = QString());
