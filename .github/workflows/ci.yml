@@ -4,6 +4,9 @@ on:
   push:
     branches: [ main, master, dev ]
     tags: [ 'v*' ]
+  # Publishing a release (with its notes) builds and attaches the AppImage.
+  release:
+    types: [ published ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
@@ -31,7 +34,9 @@ jobs:
             qtbase5-dev \
             libqt5sql5-sqlite \
             qt5-image-formats-plugins \
-            qttools5-dev-tools
+            qtwayland5 \
+            qttools5-dev-tools \
+            xvfb
 
       - name: Configure CMake
         run: cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -G Ninja
@@ -42,18 +47,73 @@ jobs:
       - name: Run Tests
         run: ctest --test-dir build --output-on-failure
 
-      - name: Prepare Package
+      # Built on the oldest supported runner so the AppImage runs on any
+      # distribution with glibc 2.35 or newer.
+      - name: Build AppImage
+        run: packaging/build-appimage.sh build dist/OmniView-x86_64.AppImage
+
+      # Runs on a real X server so the bundled xcb plugin is what gets tested.
+      - name: Smoke-test AppImage
+        env:
+          QT_QPA_PLATFORM: ''
         run: |
-          mkdir -p dist
-          cp build/omniview-cpp dist/omniview
-          chmod +x dist/omniview
+          cd dist
+          chmod +x OmniView-x86_64.AppImage
+          ./OmniView-x86_64.AppImage --appimage-extract >/dev/null
+          for plugin in platforms/libqxcb.so platforms/libqwayland-generic.so \
+                        sqldrivers/libqsqlite.so imageformats/libqwebp.so; do
+            test -f "squashfs-root/usr/plugins/$plugin" || { echo "missing $plugin"; exit 1; }
+          done
+          rm -rf squashfs-root
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          version=$(xvfb-run -a ./OmniView-x86_64.AppImage --version)
+          echo "$version"
+          expected="$(grep -oP 'project\(OmniView VERSION \K[0-9.]+' ../CMakeLists.txt)"
+          [[ "$version" == *"$expected"* ]] || { echo "expected version $expected"; exit 1; }
+          # The app must stay up (exit 124 from timeout) on an empty folder.
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/images"
+          set +e
+          HOME="$RUNNER_TEMP/home" xvfb-run -a timeout 10 ./OmniView-x86_64.AppImage "$RUNNER_TEMP/images"
+          rc=$?
+          set -e
+          [ "$rc" -eq 124 ] || { echo "AppImage exited early with $rc"; exit 1; }
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: omniview-linux-x86_64
-          path: dist/
+          path: dist/OmniView-x86_64.AppImage
           if-no-files-found: error
+
+  release:
+    name: Attach AppImage to release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+    steps:
+      - name: Download AppImage
+        uses: actions/download-artifact@v4
+        with:
+          name: omniview-linux-x86_64
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          name="OmniView-${TAG}-x86_64.AppImage"
+          mv OmniView-x86_64.AppImage "$name"
+          sha256sum "$name" > "$name.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$name" "$name.sha256" --clobber
+          else
+            gh release create "$TAG" "$name" "$name.sha256" --title "OmniView $TAG" --generate-notes
+          fi
 
   sanitizers:
     name: Sanitizers (${{ matrix.sanitizer_name }}, Qt ${{ matrix.qt }})

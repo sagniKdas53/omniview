@@ -38,6 +38,19 @@ OmniView CPP is a native, high-performance C++ implementation of OmniView built 
 
 ---
 
+## Download
+
+Each [release](https://github.com/sagniKdas53/omniview/releases) has a Linux AppImage that
+bundles Qt, so nothing else needs installing (x86-64, glibc 2.35+, e.g. Ubuntu 22.04 or newer):
+
+```bash
+chmod +x OmniView-v*-x86_64.AppImage
+./OmniView-v*-x86_64.AppImage [optional_image_directory]
+```
+
+If your system has no FUSE 2 library and the AppImage refuses to start, run it with
+`--appimage-extract-and-run`.
+
 ## Building and Testing
 
 ### Prerequisites
@@ -92,3 +105,11 @@ uses the repository's `.clang-tidy`.
 ```
 
 Set `OMNIVIEW_CACHE_DIR` to choose a separate cache and database directory.
+
+### Releases
+
+Publishing a GitHub release for a `v*` tag makes CI build the AppImage on Ubuntu 22.04
+(`packaging/build-appimage.sh`), smoke-test it under Xvfb, and attach it to the release.
+Bump `project(OmniView VERSION ...)` in `CMakeLists.txt` first; CI checks that
+`--version` matches. To build one locally after a normal build:
+`packaging/build-appimage.sh build OmniView-x86_64.AppImage` (needs `qtwayland5`).

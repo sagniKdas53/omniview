@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(OmniView VERSION 1.0.0 LANGUAGES CXX C)
+project(OmniView VERSION 1.1.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -89,6 +89,9 @@ omniview_enable_warnings(omniview-cpp)
 
 include(GNUInstallDirs)
 install(TARGETS omniview-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/omniview.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES assets/icon_256.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps
+        RENAME omniview.png)
 
 # --- Tests ----------------------------------------------------------------------
 enable_testing()

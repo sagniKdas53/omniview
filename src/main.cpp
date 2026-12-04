@@ -69,6 +69,8 @@ int main(int argc, char* argv[]) {
         appDir + QStringLiteral("/../assets/icon_256.png"),
         appDir + QStringLiteral("/assets/icon.png"),
         appDir + QStringLiteral("/../assets/icon.png"),
+        // Installed layout (cmake --install, AppImage): <prefix>/bin and <prefix>/share.
+        appDir + QStringLiteral("/../share/icons/hicolor/256x256/apps/omniview.png"),
         QDir::homePath() + QStringLiteral("/.local/share/icons/hicolor/256x256/apps/omniview.png")
     };
     for (const QString& p : candidatePaths) {

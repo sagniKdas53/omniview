@@ -10,3 +10,5 @@ CMakeLists.txt.user*
 .idea/
 *.sublime-*
 build-*/
+appimage-tools/
+dist/
