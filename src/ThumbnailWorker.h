@@ -72,6 +72,10 @@ public:
 
     QPixmap getCachedPixmap(const QString& sourcePath) const;
     bool hasFailed(const QString& sourcePath) const { return m_failed.contains(sourcePath); }
+    // Why a failed image could not be decoded (empty if unknown or not failed).
+    QString failureReason(const QString& sourcePath) const {
+        return m_failed.value(sourcePath).reason;
+    }
     int pendingCount() const;
 
 signals:
@@ -88,6 +92,7 @@ private:
     struct FileVersion {
         double mtime = 0.0;
         qint64 fileSize = 0;
+        QString reason;
     };
     struct TaskResult {
         QString sourcePath;

@@ -161,7 +161,14 @@ int GalleryModel::rowForPath(const QString& path) const {
 
 void GalleryModel::updateItemFeatures(const QString& path, const ImageFeatures& feat) {
     const int row = rowForPath(path);
-    if (row < 0 || !feat.valid) return;
+    if (row < 0) return;
+    if (!feat.valid) {
+        // A failed decode: repaint the card so it shows the failure instead
+        // of the loading placeholder.
+        const QModelIndex idx = index(row, 0);
+        emit dataChanged(idx, idx, {GalleryRoles::ThumbPathRole});
+        return;
+    }
     // Rows on pages not loaded yet will read the stored features from the DB.
     ImageRecord* loaded = loadedItem(row);
     if (!loaded) {

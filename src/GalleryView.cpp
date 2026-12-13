@@ -120,7 +120,7 @@ void GalleryView::setDarkMode(bool dark) {
         del->setDarkMode(dark);
     }
     QPalette p = palette();
-    const QColor bg = dark ? QColor(22, 25, 34) : QColor(248, 250, 252);
+    const QColor bg(Theme::forMode(dark).galleryBg);
     p.setColor(QPalette::Base, bg);
     p.setColor(QPalette::Window, bg);
     setPalette(p);

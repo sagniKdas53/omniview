@@ -33,6 +33,8 @@ struct ImageFeatures {
     // The source itself could not be decoded (as opposed to e.g. the
     // thumbnail write failing): only this is remembered across sessions.
     bool decodeFailed = false;
+    // Why the source could not be decoded, for display.
+    QString error;
 };
 
 struct HsvColor {
@@ -68,6 +70,15 @@ public:
                             const QSize& boundingBox = QSize(),
                             QSize* originalSize = nullptr,
                             QString* errorString = nullptr);
+
+    // True when data starts like a Git LFS pointer file: a ~130-byte text
+    // stub left in place of an image whose content was never downloaded.
+    static bool isGitLfsPointer(const QByteArray& head);
+    // The error shown for such a stub.
+    static QString gitLfsPointerError();
+    // Peeks at the start of a plain file (archive entries are not opened):
+    // true when it is a Git LFS pointer.
+    static bool fileIsGitLfsPointer(const QString& path);
 
     // Largest stored image (in pixels) loadImage accepts from a reader with
     // this format and ScaledSize support when asked for scaledSize (invalid:

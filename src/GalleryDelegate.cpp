@@ -1,5 +1,6 @@
 #include "GalleryDelegate.h"
 #include "GalleryModel.h"
+#include "Theme.h"
 
 #include <QPainterPath>
 #include <QFontMetrics>
@@ -49,34 +50,19 @@ void GalleryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     QColor borderColor;
     double borderWidth = 1.0;
 
-    if (m_darkMode) {
-        if (isSelected) {
-            bgColor = QColor(18, 38, 62);      // rgb(18, 38, 62)
-            borderColor = QColor(0, 210, 255); // rgb(0, 210, 255)
-            borderWidth = 2.0;
-        } else if (isHovered) {
-            bgColor = QColor(34, 40, 56);      // rgb(34, 40, 56)
-            borderColor = QColor(90, 160, 255);// rgb(90, 160, 255)
-            borderWidth = 1.5;
-        } else {
-            bgColor = QColor(22, 25, 34);      // rgb(22, 25, 34)
-            borderColor = QColor(45, 50, 65);  // rgb(45, 50, 65)
-            borderWidth = 1.0;
-        }
+    const Theme& theme = Theme::forMode(m_darkMode);
+    if (isSelected) {
+        bgColor = QColor(theme.cardSelectedBg);
+        borderColor = QColor(0, 210, 255);
+        borderWidth = 2.0;
+    } else if (isHovered) {
+        bgColor = QColor(theme.cardHoverBg);
+        borderColor = m_darkMode ? QColor(90, 160, 255) : QColor(40, 120, 230);
+        borderWidth = 1.5;
     } else {
-        if (isSelected) {
-            bgColor = QColor(224, 242, 254);   // rgb(224, 242, 254)
-            borderColor = QColor(0, 210, 255); // rgb(0, 210, 255)
-            borderWidth = 2.0;
-        } else if (isHovered) {
-            bgColor = QColor(235, 242, 252);   // rgb(235, 242, 252)
-            borderColor = QColor(40, 120, 230);// rgb(40, 120, 230)
-            borderWidth = 1.5;
-        } else {
-            bgColor = QColor(248, 250, 252);   // rgb(248, 250, 252)
-            borderColor = QColor(220, 225, 235);// rgb(220, 225, 235)
-            borderWidth = 1.0;
-        }
+        bgColor = QColor(theme.cardBg);
+        borderColor = QColor(theme.cardBorder);
+        borderWidth = 1.0;
     }
 
     // Draw card background with 6px corner radius
@@ -95,7 +81,7 @@ void GalleryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     // Thumbnail placeholder background (4px corner radius)
     QPainterPath imgClipPath;
     imgClipPath.addRoundedRect(imgArea, 4.0, 4.0);
-    painter->fillPath(imgClipPath, m_darkMode ? QColor(28, 32, 44) : QColor(230, 235, 245));
+    painter->fillPath(imgClipPath, QColor(theme.thumbPlaceholder));
 
     const QString path = index.data(GalleryRoles::PathRole).toString();
     QPixmap pix = m_thumbMgr ? m_thumbMgr->getCachedPixmap(path) : QPixmap();
@@ -105,11 +91,24 @@ void GalleryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
             // No-op for images already queued/running or known to be broken.
             m_thumbMgr->requestPriorityThumbnail(path);
         }
-        painter->setPen(m_darkMode ? QColor(80, 95, 120) : QColor(160, 175, 195));
+        painter->setPen(QColor(theme.placeholderIcon));
         QFont iconFont = painter->font();
-        iconFont.setPointSize(22);
-        painter->setFont(iconFont);
-        painter->drawText(imgArea, Qt::AlignCenter, QStringLiteral("🖼"));
+        if (m_thumbMgr && m_thumbMgr->hasFailed(path)) {
+            // Known not to decode: say so instead of looking like it is
+            // still loading.
+            const bool lfs = m_thumbMgr->failureReason(path) == ColorUtils::gitLfsPointerError();
+            painter->setPen(QColor(theme.cardSubtitle));
+            iconFont.setPointSize(9);
+            painter->setFont(iconFont);
+            painter->drawText(imgArea.adjusted(8, 8, -8, -8),
+                              Qt::AlignCenter | Qt::TextWordWrap,
+                              lfs ? QStringLiteral("⚠\nNot downloaded\n(Git LFS pointer)")
+                                  : QStringLiteral("⚠\nCan't open this image"));
+        } else {
+            iconFont.setPointSize(22);
+            painter->setFont(iconFont);
+            painter->drawText(imgArea, Qt::AlignCenter, QStringLiteral("🖼"));
+        }
     } else {
         painter->save();
         painter->setClipPath(imgClipPath);
@@ -187,7 +186,7 @@ void GalleryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     fTitle.setPointSize(9);
     fTitle.setBold(true);
     painter->setFont(fTitle);
-    painter->setPen(m_darkMode ? QColor(220, 225, 235) : QColor(30, 40, 55));
+    painter->setPen(QColor(theme.cardTitle));
 
     QFontMetrics fmTitle(fTitle);
     const QString elidedTitle = fmTitle.elidedText(filename, Qt::ElideMiddle, static_cast<int>(metaRect.width()));
@@ -199,7 +198,7 @@ void GalleryDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     fSub.setPointSize(8);
     fSub.setBold(false);
     painter->setFont(fSub);
-    painter->setPen(m_darkMode ? QColor(148, 163, 184) : QColor(100, 116, 139));
+    painter->setPen(QColor(theme.cardSubtitle));
 
     QString subText;
     if (!subfolder.isEmpty()) {

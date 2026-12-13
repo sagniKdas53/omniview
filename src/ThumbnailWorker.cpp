@@ -75,7 +75,11 @@ void ThumbnailTask::run() {
     // Known not to decode (possibly from an earlier session): report the
     // failure without decoding again until the file changes.
     if (db.hasDecodeFailure(m_sourcePath, rec.mtime, rec.fileSize)) {
-        manager->taskFinished(m_sourcePath, ImageFeatures(), ThumbnailManager::Outcome::Failed,
+        ImageFeatures failed;
+        if (ColorUtils::fileIsGitLfsPointer(m_sourcePath)) {
+            failed.error = ColorUtils::gitLfsPointerError();
+        }
+        manager->taskFinished(m_sourcePath, failed, ThumbnailManager::Outcome::Failed,
                                 rec.mtime, rec.fileSize);
         return;
     }
@@ -181,7 +185,7 @@ void ThumbnailManager::handleResult(const QString& sourcePath, const ImageFeatur
     if (outcome == Outcome::Failed) {
         // Remembered until the file changes, so a broken image is not
         // re-decoded on every repaint and every rescan.
-        m_failed.insert(sourcePath, FileVersion{mtime, fileSize});
+        m_failed.insert(sourcePath, FileVersion{mtime, fileSize, feat.error});
     } else if (outcome == Outcome::Ready) {
         m_failed.remove(sourcePath);
     }

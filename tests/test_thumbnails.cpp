@@ -182,6 +182,37 @@ private slots:
         QVERIFY(second.hasFailed(broken));
     }
 
+    void gitLfsPointerFailureKeepsItsReasonAcrossSessions() {
+        QTemporaryDir tmp;
+        Database db(tmp.filePath(QStringLiteral("index.db")));
+        QVERIFY(db.initSchema());
+        const QString stub = tmp.filePath(QStringLiteral("stub.png"));
+        QFile f(stub);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        const QByteArray pointer("version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 9\n");
+        f.write(pointer);
+        f.close();
+        ImageRecord rec;
+        rec.path = stub;
+        rec.filename = QStringLiteral("stub.png");
+        rec.fileSize = pointer.size();
+        rec.mtime = 5.0;
+        QVERIFY(db.batchSyncFiles({rec}));
+        {
+            ThumbnailManager first(db.dbPath());
+            QSignalSpy ready(&first, &ThumbnailManager::thumbnailReady);
+            first.requestPriorityThumbnail(stub);
+            QTRY_COMPARE(ready.count(), 1);
+            QVERIFY(first.hasFailed(stub));
+            QCOMPARE(first.failureReason(stub), ColorUtils::gitLfsPointerError());
+        }
+        ThumbnailManager second(db.dbPath()); // restarted: the failure comes from the DB
+        QSignalSpy ready(&second, &ThumbnailManager::thumbnailReady);
+        second.requestPriorityThumbnail(stub);
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(second.failureReason(stub), ColorUtils::gitLfsPointerError());
+    }
+
     void corruptCachedThumbnailIsRegenerated() {
         QTemporaryDir tmp;
         Database db(tmp.filePath(QStringLiteral("index.db")));

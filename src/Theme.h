@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QPalette>
 #include <QString>
 
 namespace OmniView {
@@ -13,6 +14,7 @@ struct Theme {
     // Main window chrome.
     QString windowBg;
     QString text;
+    QString disabledText;
     QString splitter;
     QString inputBg;
     QString border;
@@ -46,6 +48,17 @@ struct Theme {
     QString viewerCanvas;
     QString viewerLabel;
 
+    // Gallery cards, painted by GalleryDelegate on the GalleryView viewport.
+    QString galleryBg;
+    QString cardBg;
+    QString cardHoverBg;
+    QString cardSelectedBg;
+    QString cardBorder;
+    QString thumbPlaceholder;
+    QString placeholderIcon;
+    QString cardTitle;
+    QString cardSubtitle;
+
     // Card context menu.
     QString menuBg;
     QString menuText;
@@ -65,6 +78,13 @@ struct Theme {
     QString viewerStyleSheet() const;
     QString menuStyleSheet() const;
     QString aspectPillStyleSheet(bool selected) const;
+
+    // A full widget palette for this mode. Applied to the whole application so
+    // widgets the stylesheets do not name (Qt's own file dialog, its item
+    // views, headers and tool buttons) get readable colours too, whatever the
+    // desktop's own theme is.
+    QPalette palette() const;
+    void applyApplicationPalette() const;
 
     // Mode-independent pieces.
     static QString colorPillStyleSheet(const QString& background, bool darkText, bool selected);

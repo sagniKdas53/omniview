@@ -1,6 +1,7 @@
 #include "ColorUtils.h"
 #include "ZipUtils.h"
 
+#include <QFile>
 #include <QFileInfo>
 #include <QDir>
 #include <QBuffer>
@@ -160,6 +161,21 @@ void ColorUtils::configureImageIO() {
 #endif
 }
 
+bool ColorUtils::isGitLfsPointer(const QByteArray& head) {
+    return head.startsWith("version https://git-lfs.github.com/spec/");
+}
+
+QString ColorUtils::gitLfsPointerError() {
+    return QStringLiteral("Not downloaded: Git LFS pointer file (run \"git lfs pull\")");
+}
+
+bool ColorUtils::fileIsGitLfsPointer(const QString& path) {
+    QFile file(path);
+    // Pointer files are about 130 bytes; anything much larger is not one.
+    if (file.size() > 1024 || !file.open(QIODevice::ReadOnly)) return false;
+    return isGitLfsPointer(file.read(64));
+}
+
 qint64 ColorUtils::decodePixelLimit(const QByteArray& format, bool handlerSupportsScaledSize,
                                    const QSize& scaledSize) {
     // libjpeg reduces by up to 1/8 per side while decoding. PNG advertises
@@ -190,15 +206,27 @@ QImage ColorUtils::loadImage(const QString& sourcePath, const QSize& boundingBox
         if (bytes.isEmpty()) {
             return fail(QStringLiteral("Could not read archive entry"));
         }
+        if (isGitLfsPointer(bytes.left(64))) {
+            return fail(gitLfsPointerError());
+        }
         buffer.setData(bytes);
         buffer.open(QIODevice::ReadOnly);
         reader.setDevice(&buffer);
     } else {
+        if (fileIsGitLfsPointer(sourcePath)) {
+            return fail(gitLfsPointerError());
+        }
         reader.setFileName(sourcePath);
     }
     reader.setAutoTransform(true);
 
     const QSize storedSize = reader.size();
+    if (!storedSize.isValid() && reader.format().isEmpty()) {
+        // No image handler recognised the data at all.
+        return fail(QFileInfo::exists(sourcePath) || !zipPath.isEmpty()
+                        ? QStringLiteral("Not a recognised image file")
+                        : QStringLiteral("File not found"));
+    }
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     // Without a size there is no pre-decode bound, and Qt 5 has no allocation
     // limit either (Qt 6's, set in configureImageIO, still applies there).
@@ -349,7 +377,7 @@ ImageFeatures ColorUtils::generateThumbnailAndFeatures(
 
     QSize originalSize;
     // Decode at up to twice the thumbnail size, then smooth-scale down.
-    const QImage img = loadImage(sourcePath, maxSize * 2, &originalSize);
+    const QImage img = loadImage(sourcePath, maxSize * 2, &originalSize, &feat.error);
     if (img.isNull()) {
         feat.decodeFailed = true;
         return feat;
