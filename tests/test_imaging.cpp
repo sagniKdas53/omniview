@@ -377,6 +377,43 @@ private slots:
         QVERIFY(!feat.valid);
         QVERIFY(feat.decodeFailed);
     }
+
+    void gitLfsPointerIsReportedAsNotDownloaded() {
+        // A repository cloned without "git lfs pull" leaves these text stubs
+        // where the images should be.
+        QTemporaryDir tmp;
+        const QString src = tmp.filePath(QStringLiteral("page.png"));
+        QFile f(src);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("version https://git-lfs.github.com/spec/v1\n"
+                "oid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\n"
+                "size 12345\n");
+        f.close();
+        QVERIFY(ColorUtils::fileIsGitLfsPointer(src));
+        QString error;
+        QVERIFY(ColorUtils::loadImage(src, QSize(256, 256), nullptr, &error).isNull());
+        QCOMPARE(error, ColorUtils::gitLfsPointerError());
+        const ImageFeatures feat =
+            ColorUtils::generateThumbnailAndFeatures(src, tmp.filePath(QStringLiteral("t.webp")));
+        QVERIFY(!feat.valid);
+        QVERIFY(feat.decodeFailed);
+        QCOMPARE(feat.error, ColorUtils::gitLfsPointerError());
+    }
+
+    void unrecognisedDataGetsAClearError() {
+        QTemporaryDir tmp;
+        const QString src = tmp.filePath(QStringLiteral("notes.png"));
+        QFile f(src);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("just some text, not an image\n");
+        f.close();
+        QVERIFY(!ColorUtils::fileIsGitLfsPointer(src));
+        QString error;
+        QVERIFY(ColorUtils::loadImage(src, QSize(256, 256), nullptr, &error).isNull());
+        QCOMPARE(error, QStringLiteral("Not a recognised image file"));
+        QVERIFY(ColorUtils::loadImage(tmp.filePath(QStringLiteral("gone.png")), QSize(), nullptr, &error).isNull());
+        QCOMPARE(error, QStringLiteral("File not found"));
+    }
 };
 
 OMNIVIEW_TEST_MAIN(ImagingTest)

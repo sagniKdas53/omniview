@@ -50,7 +50,7 @@ private slots:
         QVERIFY(dark.mainWindowStyleSheet() != light.mainWindowStyleSheet());
         QVERIFY(dark.viewerStyleSheet() != light.viewerStyleSheet());
         QVERIFY(dark.menuStyleSheet() != light.menuStyleSheet());
-        QVERIFY(dark.mainWindowStyleSheet().contains(QStringLiteral("background-color: #161922;")));
+        QVERIFY(dark.mainWindowStyleSheet().contains(QStringLiteral("background-color: #1f2430;")));
         QVERIFY(light.mainWindowStyleSheet().contains(QStringLiteral("background-color: #f8fafc;")));
     }
 
@@ -62,6 +62,9 @@ private slots:
         QVERIFY(viewer);
         QCOMPARE(w.styleSheet(), Theme::darkTheme().mainWindowStyleSheet());
         QCOMPARE(viewer->styleSheet(), Theme::darkTheme().viewerStyleSheet());
+        // The application palette follows too, for Qt's own dialogs and views.
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(Theme::darkTheme().windowBg));
+        QCOMPARE(QApplication::palette().color(QPalette::Text), QColor(Theme::darkTheme().text));
 
         QPushButton* toggle = nullptr;
         for (auto* b : w.findChildren<QPushButton*>()) {
@@ -72,6 +75,7 @@ private slots:
         QCOMPARE(toggle->text(), QStringLiteral("☀️ Light"));
         QCOMPARE(w.styleSheet(), Theme::lightTheme().mainWindowStyleSheet());
         QCOMPARE(viewer->styleSheet(), Theme::lightTheme().viewerStyleSheet());
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(Theme::lightTheme().windowBg));
         toggle->click();
         QCOMPARE(w.styleSheet(), Theme::darkTheme().mainWindowStyleSheet());
     }

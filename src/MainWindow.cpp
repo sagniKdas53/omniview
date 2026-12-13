@@ -405,6 +405,7 @@ void MainWindow::updateAspectPillStyles() {
 }
 
 void MainWindow::applyTheme() {
+    Theme::forMode(m_darkMode).applyApplicationPalette();
     setStyleSheet(Theme::forMode(m_darkMode).mainWindowStyleSheet());
     m_btnTheme->setText(m_darkMode ? QStringLiteral("🌙 Dark") : QStringLiteral("☀️ Light"));
 

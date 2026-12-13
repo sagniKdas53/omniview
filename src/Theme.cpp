@@ -1,5 +1,7 @@
 #include "Theme.h"
 
+#include <QApplication>
+#include <QColor>
 #include <QPair>
 #include <QVector>
 
@@ -95,6 +97,50 @@ const QString kMainTemplate = QStringLiteral(
     "QLabel {"
     "    background-color: transparent;"
     "    color: @text@;"
+    "    border: none;"
+    "}"
+    // Dialogs opened from the main window (the folder picker) inherit this
+    // stylesheet; the QFrame rule above also matches their item views.
+    "QDialog {"
+    "    background-color: @windowBg@;"
+    "    color: @text@;"
+    "}"
+    "QAbstractItemView {"
+    "    background-color: @listBg@;"
+    "    alternate-background-color: @listItemHover@;"
+    "    color: @text@;"
+    "    selection-background-color: @accent@;"
+    "    selection-color: #ffffff;"
+    "}"
+    "QHeaderView {"
+    "    background-color: @buttonBg@;"
+    "    border: none;"
+    "}"
+    "QHeaderView::section {"
+    "    background-color: @buttonBg@;"
+    "    color: @text@;"
+    "    border: none;"
+    "    border-right: 1px solid @border@;"
+    "    border-bottom: 1px solid @border@;"
+    "    padding: 4px 6px;"
+    "}"
+    "QToolButton {"
+    "    background-color: @buttonBg@;"
+    "    border: 1px solid @border@;"
+    "    border-radius: 5px;"
+    "    color: @text@;"
+    "    padding: 3px;"
+    "}"
+    "QToolButton:hover {"
+    "    background-color: @buttonHover@;"
+    "    border-color: @accent@;"
+    "}"
+    "QToolButton:checked {"
+    "    background-color: @accent@;"
+    "    border-color: @checkedBorder@;"
+    "}"
+    "QPushButton:disabled, QToolButton:disabled, QLabel:disabled {"
+    "    color: @disabledText@;"
     "}"
     "QScrollBar:vertical {"
     "    background: @scrollTrack@;"
@@ -197,45 +243,58 @@ const QString kAspectPillTemplate = QStringLiteral(
 );
 
 Theme makeDark() {
+    // A slate dark theme: surfaces sit well above black and borders are clearly
+    // visible, so text, inputs and cards keep their contrast.
     Theme t;
     t.dark = true;
-    t.windowBg = QStringLiteral("#161922");
-    t.text = QStringLiteral("#dce1eb");
-    t.splitter = QStringLiteral("#2d3241");
-    t.inputBg = QStringLiteral("#1e2438");
-    t.border = QStringLiteral("#2d3241");
-    t.buttonBg = QStringLiteral("#1e2438");
-    t.buttonHover = QStringLiteral("#283046");
-    t.checkedBorder = QStringLiteral("#6366f1");
-    t.listBg = QStringLiteral("#161922");
-    t.listItemHover = QStringLiteral("#222838");
-    t.listSelectedBg = QStringLiteral("#1e293b");
-    t.listSelectedText = QStringLiteral("#38bdf8");
-    t.frameBg = QStringLiteral("#161922");
-    t.batchBg = QStringLiteral("#0f172a");
-    t.batchBorder = QStringLiteral("#1e3a8a");
-    t.similarityBg = QStringLiteral("#1e1b4b");
-    t.similarityBorder = QStringLiteral("#4f46e5");
-    t.scrollTrack = QStringLiteral("#161922");
-    t.scrollHandle = QStringLiteral("#334155");
+    t.windowBg = QStringLiteral("#1f2430");
+    t.text = QStringLiteral("#e8ecf3");
+    t.disabledText = QStringLiteral("#8691a6");
+    t.splitter = QStringLiteral("#3b4357");
+    t.inputBg = QStringLiteral("#2a3142");
+    t.border = QStringLiteral("#434c62");
+    t.buttonBg = QStringLiteral("#2c3446");
+    t.buttonHover = QStringLiteral("#38425a");
+    t.checkedBorder = QStringLiteral("#818cf8");
+    t.listBg = QStringLiteral("#262c3a");
+    t.listItemHover = QStringLiteral("#313a4d");
+    t.listSelectedBg = QStringLiteral("#2f3f5c");
+    t.listSelectedText = QStringLiteral("#7dd3fc");
+    t.frameBg = QStringLiteral("#262c3a");
+    t.batchBg = QStringLiteral("#1e2b46");
+    t.batchBorder = QStringLiteral("#3d5ca8");
+    t.similarityBg = QStringLiteral("#2b2862");
+    t.similarityBorder = QStringLiteral("#6366f1");
+    t.scrollTrack = QStringLiteral("#1f2430");
+    t.scrollHandle = QStringLiteral("#536079");
 
-    t.pillBg = QStringLiteral("#1e2438");
-    t.pillText = QStringLiteral("#dce1eb");
-    t.pillBorder = QStringLiteral("#2d3241");
-    t.pillHover = QStringLiteral("#283046");
+    t.pillBg = QStringLiteral("#2c3446");
+    t.pillText = QStringLiteral("#e8ecf3");
+    t.pillBorder = QStringLiteral("#434c62");
+    t.pillHover = QStringLiteral("#38425a");
 
-    t.viewerBg = QStringLiteral("#161922");
-    t.viewerText = QStringLiteral("#dce1eb");
-    t.viewerButtonBg = QStringLiteral("#1e2438");
-    t.viewerButtonBorder = QStringLiteral("#2d3241");
-    t.viewerButtonHover = QStringLiteral("#283046");
-    t.viewerCanvas = QStringLiteral("#0b0f19");
-    t.viewerLabel = QStringLiteral("#94a3b8");
+    t.viewerBg = QStringLiteral("#1f2430");
+    t.viewerText = QStringLiteral("#e8ecf3");
+    t.viewerButtonBg = QStringLiteral("#2c3446");
+    t.viewerButtonBorder = QStringLiteral("#434c62");
+    t.viewerButtonHover = QStringLiteral("#38425a");
+    t.viewerCanvas = QStringLiteral("#171b25");
+    t.viewerLabel = QStringLiteral("#b6c1d4");
 
-    t.menuBg = QStringLiteral("#1e2230");
-    t.menuText = QStringLiteral("#e2e8f0");
-    t.menuBorder = QStringLiteral("#334155");
-    t.menuSeparator = QStringLiteral("#334155");
+    t.galleryBg = QStringLiteral("#1f2430");
+    t.cardBg = QStringLiteral("#2a3142");
+    t.cardHoverBg = QStringLiteral("#343d52");
+    t.cardSelectedBg = QStringLiteral("#1f3a5c");
+    t.cardBorder = QStringLiteral("#434c62");
+    t.thumbPlaceholder = QStringLiteral("#353e52");
+    t.placeholderIcon = QStringLiteral("#7f8ba3");
+    t.cardTitle = QStringLiteral("#eef1f6");
+    t.cardSubtitle = QStringLiteral("#aab5c8");
+
+    t.menuBg = QStringLiteral("#2a3142");
+    t.menuText = QStringLiteral("#eef2f7");
+    t.menuBorder = QStringLiteral("#4a5470");
+    t.menuSeparator = QStringLiteral("#4a5470");
     return t;
 }
 
@@ -244,6 +303,7 @@ Theme makeLight() {
     t.dark = false;
     t.windowBg = QStringLiteral("#f8fafc");
     t.text = QStringLiteral("#0f172a");
+    t.disabledText = QStringLiteral("#94a3b8");
     t.splitter = QStringLiteral("#cbd5e1");
     t.inputBg = QStringLiteral("#ffffff");
     t.border = QStringLiteral("#cbd5e1");
@@ -274,6 +334,16 @@ Theme makeLight() {
     t.viewerButtonHover = QStringLiteral("#f1f5f9");
     t.viewerCanvas = QStringLiteral("#e2e8f0");
     t.viewerLabel = QStringLiteral("#475569");
+
+    t.galleryBg = QStringLiteral("#f8fafc");
+    t.cardBg = QStringLiteral("#f8fafc");
+    t.cardHoverBg = QStringLiteral("#ebf2fc");
+    t.cardSelectedBg = QStringLiteral("#e0f2fe");
+    t.cardBorder = QStringLiteral("#dce1eb");
+    t.thumbPlaceholder = QStringLiteral("#e6ebf5");
+    t.placeholderIcon = QStringLiteral("#a0afc3");
+    t.cardTitle = QStringLiteral("#1e2837");
+    t.cardSubtitle = QStringLiteral("#64748b");
 
     t.menuBg = QStringLiteral("#ffffff");
     t.menuText = QStringLiteral("#0f172a");
@@ -315,6 +385,7 @@ QString Theme::expand(const QString& tmpl) const {
         {QStringLiteral("accent"), &accent()},
         {QStringLiteral("windowBg"), &windowBg},
         {QStringLiteral("text"), &text},
+        {QStringLiteral("disabledText"), &disabledText},
         {QStringLiteral("splitter"), &splitter},
         {QStringLiteral("inputBg"), &inputBg},
         {QStringLiteral("border"), &border},
@@ -382,6 +453,45 @@ QString Theme::aspectPillStyleSheet(bool selected) const {
         ).arg(accent());
     }
     return expand(kAspectPillTemplate);
+}
+
+QPalette Theme::palette() const {
+    const QColor window(windowBg);
+    const QColor fg(text);
+    const QColor base(listBg);
+    const QColor button(buttonBg);
+    const QColor muted(disabledText);
+    const QColor accentColor(accent());
+
+    QPalette p;
+    p.setColor(QPalette::Window, window);
+    p.setColor(QPalette::WindowText, fg);
+    p.setColor(QPalette::Base, base);
+    p.setColor(QPalette::AlternateBase, QColor(listItemHover));
+    p.setColor(QPalette::Text, fg);
+    p.setColor(QPalette::Button, button);
+    p.setColor(QPalette::ButtonText, fg);
+    p.setColor(QPalette::BrightText, QColor(dark ? "#ffffff" : "#000000"));
+    p.setColor(QPalette::ToolTipBase, QColor(menuBg));
+    p.setColor(QPalette::ToolTipText, QColor(menuText));
+    p.setColor(QPalette::Highlight, accentColor);
+    p.setColor(QPalette::HighlightedText, QColor("#ffffff"));
+    p.setColor(QPalette::Link, QColor(highlight()));
+    p.setColor(QPalette::PlaceholderText, muted);
+    p.setColor(QPalette::Light, QColor(buttonHover));
+    p.setColor(QPalette::Midlight, QColor(buttonHover));
+    p.setColor(QPalette::Mid, QColor(border));
+    p.setColor(QPalette::Dark, QColor(splitter));
+    p.setColor(QPalette::Shadow, QColor(dark ? "#0b0d12" : "#94a3b8"));
+    for (const QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text,
+                                           QPalette::ButtonText}) {
+        p.setColor(QPalette::Disabled, role, muted);
+    }
+    return p;
+}
+
+void Theme::applyApplicationPalette() const {
+    QApplication::setPalette(palette());
 }
 
 QString Theme::colorPillStyleSheet(const QString& background, bool darkText, bool selected) {
